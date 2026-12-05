@@ -1,0 +1,5 @@
+# 对应 Go 版本 internal/guard 里能被 lint 表达的规则。
+# "只有 main 可以退出进程" 这类规则在各二进制 crate 的 clippy.toml 里单独声明 disallowed-methods，
+# 这里是 workspace 共享的基线。
+avoid-breaking-exported-api = false
+msrv = "1.82"

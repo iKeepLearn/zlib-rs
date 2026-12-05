@@ -1,0 +1,21 @@
+[package]
+name = "zlib-weread"
+description = "WeRead (微信读书) integration (skeleton)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rand = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
+hmac = "0.13"
+hex = "0.4"
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+regex = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros", "rt"] }

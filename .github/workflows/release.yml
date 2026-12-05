@@ -1,0 +1,145 @@
+# 发布流水线：推送形如 `v0.1.0` 的 tag 时，为多个平台编译二进制并发布到 GitHub Release。
+#
+# 用法：
+#   1. 修改 Cargo.toml 里 [workspace.package] 的 version（例如 0.2.0）并提交；
+#   2. git tag v0.2.0 && git push origin v0.2.0
+#   3. 等待本工作流跑完，Release 页面会出现各平台压缩包和 SHA256SUMS.txt。
+#
+# 也可以在 Actions 页面手动触发（workflow_dispatch）：只编译并上传 artifact，
+# 不会创建 Release，适合在打 tag 之前试跑一遍构建。
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # 发布的二进制：zlib-cli 的产物名是 `zlib`，其余与包名相同（见各 crate 的 [[bin]]）。
+  BINS: zlib zlib-tui zlib-mcp
+
+jobs:
+  # 第一步：确认 tag 与 Cargo.toml 的版本一致，避免发出 “v0.2.0 的 Release 里
+  # 装的却是 0.1.0 的二进制（--version 输出对不上）” 这种事故。
+  verify:
+    name: verify tag matches version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare tag with workspace version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          # 只取 [workspace.package] 段里的第一个 version = "x.y.z"。
+          cargo_version="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml | head -n1)"
+          echo "tag=${tag_version} Cargo.toml=${cargo_version}"
+          if [ "${tag_version}" != "${cargo_version}" ]; then
+            echo "::error::tag v${tag_version} 与 Cargo.toml 版本 ${cargo_version} 不一致"
+            exit 1
+          fi
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux 使用 musl 静态链接：不依赖目标机器的 glibc 版本，老发行版/Alpine 也能直接运行。
+          # TLS 用的是 rustls（见根 Cargo.toml），没有 OpenSSL，所以 musl 静态链接没有额外坑。
+          - { target: x86_64-unknown-linux-musl,  os: ubuntu-latest,    archive: tar.gz }
+          # arm64 用 GitHub 提供的原生 arm runner，避免交叉编译工具链的麻烦。
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, archive: tar.gz }
+          # macOS 两个架构都在 Apple Silicon runner 上编译：x86_64 目标由 clang 原生交叉编译，无需额外配置。
+          - { target: aarch64-apple-darwin,       os: macos-latest,     archive: tar.gz }
+          - { target: x86_64-apple-darwin,        os: macos-latest,     archive: tar.gz }
+          - { target: x86_64-pc-windows-msvc,     os: windows-latest,   archive: zip }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # 缓存按 target 区分，避免不同目标互相覆盖。
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # musl 目标需要 musl-gcc 来编译依赖里的 C 代码（rustls 的 ring 依赖）。
+      - name: Install musl toolchain
+        if: contains(matrix.target, 'linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      # --locked：严格按 Cargo.lock 构建，保证 Release 产物可复现。
+      # release profile 已在根 Cargo.toml 里配置 LTO + strip，这里不用再加参数。
+      - name: Build
+        run: >
+          cargo build --release --locked --target ${{ matrix.target }}
+          -p zlib-cli -p zlib-tui -p zlib-mcp
+
+      # 打包：压缩包内含一个同名顶层目录（解压不会把文件散落在当前目录），
+      # 里面放可执行文件和 README。Windows 的可执行文件带 .exe 后缀。
+      - name: Package
+        shell: bash
+        run: |
+          name="zlib-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          # 手动触发时 GITHUB_REF_NAME 是分支名，里面可能带 “/”，换成 “-” 以免当成路径。
+          name="${name//\//-}"
+          mkdir -p "dist/${name}"
+          ext=""
+          if [ "${{ matrix.archive }}" = "zip" ]; then ext=".exe"; fi
+          for bin in ${BINS}; do
+            cp "target/${{ matrix.target }}/release/${bin}${ext}" "dist/${name}/"
+          done
+          cp README.md "dist/${name}/"
+          cd dist
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            7z a -tzip "${name}.zip" "${name}" > /dev/null
+            echo "ASSET=dist/${name}.zip" >> "$GITHUB_ENV"
+          else
+            tar -czf "${name}.tar.gz" "${name}"
+            echo "ASSET=dist/${name}.tar.gz" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zlib-${{ matrix.target }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+  # 最后一步：仅在 tag 触发时执行。汇总所有平台的压缩包、生成校验和、创建 Release。
+  release:
+    name: publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # 只有这个 job 需要写权限（创建 Release / 上传资源）。
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          # 把各平台 artifact 展开到同一个目录，而不是各占一个子目录。
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          # 根据 PR / 提交自动生成更新日志。
+          generate_release_notes: true
+          # 带预发布后缀的 tag（如 v0.2.0-rc.1）自动标记为 Pre-release。
+          prerelease: ${{ contains(github.ref_name, '-') }}

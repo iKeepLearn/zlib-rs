@@ -1,0 +1,80 @@
+# 持续集成：每次 push / PR 都跑 clippy + 测试（三大平台）。
+#
+# 与 `cargo xtask check` 的关系：xtask 里的流水线是 fmt -> clippy -> test -> deny，
+# 这里把它拆成并行的 job 以便更快反馈。`cargo deny` 需要仓库根目录有 deny.toml，
+# 目前还没有，所以暂不接入；等加了 deny.toml 再补一个 job（见文件末尾注释）。
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支/PR 上有新提交时，取消还在跑的旧任务，节省 runner 时间。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# 最小权限：CI 只需要读代码。
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # 增量编译对 CI 的“从零构建”场景没有收益，关掉能减小缓存体积。
+  CARGO_INCREMENTAL: 0
+  # 依赖里有需要较新 cargo 的 crate（edition2024），所以统一用 stable，
+  # 而不是 Cargo.toml 里声明的 rust-version = 1.82。
+
+jobs:
+  # clippy 只在 Linux 上跑一次：lint 结果基本与平台无关，三平台都跑只会增加噪音。
+  clippy:
+    name: clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # -D warnings 与 `cargo xtask check` 保持一致：任何 clippy 警告都视为失败。
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # 测试要在三大平台都跑：zlib-config 里有 Windows 专属的文件锁重试逻辑，
+  # 只在 Linux 上跑会漏掉平台差异。
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false # 一个平台挂了不要中断其他平台，方便一次看全问题
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # 包含 zlib-guard 的架构约束测试（前端 crate 之间不得互相依赖等）。
+      - run: cargo test --workspace --locked
+
+  # 格式检查暂时设为“不阻塞”：现有代码还没跑过 `cargo fmt`（约 13 个文件有差异），
+  # 直接设为必过会让所有 PR 变红。想收紧时：本地执行一次 `cargo fmt --all`
+  # 提交后，删掉下面的 continue-on-error 即可。
+  fmt:
+    name: rustfmt (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  # 预留：加入 deny.toml 后取消注释，对应 Go 版本的 govulncheck + 许可证检查。
+  # deny:
+  #   name: cargo-deny
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: EmbarkStudios/cargo-deny-action@v2

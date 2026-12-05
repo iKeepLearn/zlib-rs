@@ -1,0 +1,17 @@
+[package]
+name = "zlib-guard"
+description = "Architecture constraint tests via AST inspection (no non-test code)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+walkdir = "2"
+# 用于严谨解析 Cargo.toml 的 [dependencies] 表，而不是对整份文件做字符串
+# contains 匹配——后者会被 description/注释字段里恰好出现的包名字符串误报
+# （例如 "zlib-tui 的 description 写着 'never on zlib-cli'"，这句话本身
+# 不是依赖声明，字符串匹配分不清楚，但 TOML 解析能准确区分字段）。
+toml = "0.8"

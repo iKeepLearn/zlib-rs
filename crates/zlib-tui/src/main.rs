@@ -1,0 +1,142 @@
+//! zlib-tui：终端界面。
+//!
+//! 启动流程：先尝试从磁盘恢复会话——有会话直接进入首页，没有就打开登录表单。
+//! 事件来自三个源，汇合到同一个通道：终端输入（独立线程，因为 `crossterm::event::read`
+//! 是阻塞调用）、100ms 的心跳（spinner、防抖、反馈消息过期）、后台任务的结果。
+//! 渲染是纯函数 `App::render(&self, frame)`，所以每处理完一批事件整屏重画一次即可。
+
+mod app;
+mod home;
+mod input;
+mod keys;
+mod netfail;
+mod page;
+mod pages;
+mod palette;
+mod text;
+mod theme;
+mod widgets;
+
+use std::io::{self, Stdout};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Result;
+use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, KeyEventKind};
+use crossterm::execute;
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use ratatui::backend::CrosstermBackend;
+use ratatui::Terminal;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+use zlib_app::{LoginService, SettingsService};
+
+use crate::app::App;
+use crate::page::Event;
+
+type Term = Terminal<CrosstermBackend<Stdout>>;
+
+fn setup_terminal() -> Result<Term> {
+    enable_raw_mode()?;
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
+    Ok(Terminal::new(CrosstermBackend::new(stdout))?)
+}
+
+/// 还原终端。panic 钩子和正常退出都会调用，所以每一步都容忍失败。
+fn restore_terminal() {
+    let _ = disable_raw_mode();
+    let _ = execute!(io::stdout(), DisableBracketedPaste, LeaveAlternateScreen);
+}
+
+/// 终端输入线程：`read()` 会阻塞，所以不能放在 tokio 任务里。
+/// 接收端关闭（程序退出）时 `send` 失败，线程随之结束。
+fn spawn_input_thread(tx: UnboundedSender<Event>) {
+    std::thread::spawn(move || {
+        while let Ok(raw) = event::read() {
+            let forwarded = match raw {
+                // Windows 上按下和松开都会产生事件，只处理按下/重复。
+                event::Event::Key(key) if key.kind != KeyEventKind::Release => {
+                    Some(Event::Key(key))
+                }
+                event::Event::Paste(text) => Some(Event::Paste(text)),
+                event::Event::Resize(w, h) => Some(Event::Resize(w, h)),
+                _ => None,
+            };
+            if let Some(ev) = forwarded {
+                if tx.send(ev).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+}
+
+fn spawn_ticker(tx: UnboundedSender<Event>) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_millis(100));
+        loop {
+            interval.tick().await;
+            if tx.send(Event::Tick).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn main() -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let result = runtime.block_on(async_main());
+    // 不等仍在进行的阻塞任务：被中止的域名探测里，DNS 解析线程无法被取消，
+    // 而 tokio 默认会在运行时 drop 时无限等待它们——DNS 慢时 Ctrl+C 之后进程会“卡住”。
+    runtime.shutdown_timeout(Duration::from_millis(250));
+    result
+}
+
+async fn async_main() -> Result<()> {
+    // 没有会话（或会话域名不再被信任）时得到 None，由 App 打开登录表单。
+    let client = LoginService::load_client().await.ok().map(Arc::new);
+    let theme = SettingsService::theme();
+
+    // panic 时先还原终端再打印，否则 backtrace 会写进备用屏幕、随后消失。
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        restore_terminal();
+        default_hook(info);
+    }));
+
+    let mut terminal = setup_terminal()?;
+    let result = run(&mut terminal, client, theme).await;
+    restore_terminal();
+    result
+}
+
+async fn run(
+    terminal: &mut Term,
+    client: Option<Arc<zlib_core::Client>>,
+    theme: Option<String>,
+) -> Result<()> {
+    let (tx, mut rx) = unbounded_channel();
+    spawn_input_thread(tx.clone());
+    spawn_ticker(tx.clone());
+
+    let size = terminal.size()?;
+    let mut app = App::new(tx, client, (size.width, size.height), theme.as_deref());
+    loop {
+        terminal.draw(|frame| app.render(frame))?;
+        let Some(event) = rx.recv().await else { break };
+        app.handle(event);
+        // 把已经排队的事件一次处理完再重画：按住方向键或粘贴大段文本时不会每个事件都重画。
+        while !app.quit {
+            match rx.try_recv() {
+                Ok(event) => app.handle(event),
+                Err(_) => break,
+            }
+        }
+        if app.quit {
+            break;
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,22 @@
+[package]
+name = "zlib-app"
+description = "Application service layer: orchestration shared by cli/tui/mcp frontends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+zlib-core = { workspace = true }
+zlib-config = { workspace = true }
+zlib-weread = { workspace = true }
+zlib-ebookmeta = { workspace = true }
+zlib-metasource = { workspace = true }
+tokio = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+dirs = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

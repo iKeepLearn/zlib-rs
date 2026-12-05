@@ -1,0 +1,445 @@
+# zlib-rs
+
+Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/heartleo/zlib)（Go / Cobra / Bubble Tea）的 **Rust 重写版**。
+
+它不是逐行翻译：协议层（EAPI）按 Go 版源码逐个端点核对后重新实现，应用层、命令行、终端界面按 Rust 的惯用方式重新拆分。目前**搜索、浏览、下载等核心流程已经可用**，Kindle、微信读书、元数据三块尚未迁移，详见 [迁移状态](#迁移状态)。
+
+- `zlib` —— 命令行（登录、搜索与筛选、书单、下载、资料、域名检测、镜像与设置，大多支持 `--json`）
+- `zlib-tui` —— 终端界面（搜索表单、书单、详情、下载、资料、域名检测、主题）
+- `zlib-mcp` —— MCP 服务器（**仅骨架，不可用**）
+
+## 目录
+
+- [迁移状态](#迁移状态)
+- [安装](#安装)
+- [快速开始](#快速开始)
+- [命令行用法](#命令行用法)
+- [终端界面用法](#终端界面用法)
+- [配置与数据](#配置与数据)
+- [从 Go 版迁移](#从-go-版迁移)
+- [项目结构](#项目结构)
+- [开发与发布](#开发与发布)
+- [已知限制](#已知限制)
+
+## 迁移状态
+
+✅ 已实现　🔶 部分实现　❌ 未实现
+
+| Go 版功能 | 命令行 `zlib` | 终端界面 `zlib-tui` | 说明 |
+| --- | :---: | :---: | --- |
+| 邮箱密码登录 | ✅ | ✅ | 命令行不带参数时交互输入，密码不回显 |
+| 浏览器 Cookie 导入登录 | ✅ | ❌ | `zlib login --cookies <文件>` |
+| 搜索与筛选 | ✅ | ✅ | 年份、语言、格式、精确匹配、排序 |
+| 收藏 / 推荐 / 最受欢迎 | ✅ | ✅ | |
+| 下载历史 | 🔶 | ✅ | 命令行可查看；Go 版 `history --download/--delete/--format` 未迁移（删除用 `delete-history`） |
+| 书籍详情 | ❌ | ✅ | |
+| 下载 | ✅ | ✅ | 重试、停滞检测、拦截页识别、原子落盘 |
+| 个人资料 / 每日额度 | ✅ | ✅ | |
+| 域名检测（doctor） | ✅ | ✅ | |
+| 切换域名、信任自己的镜像 | ✅ | ✅ | 命令行：`config domain`、`mirrors` |
+| 代理 | ✅ | ✅ | 环境变量 `ZLIB_PROXY` |
+| `--json` 输出 | ✅ | – | 结构与 Go 版一致 |
+| 颜色主题 | – | ✅ | 20 个内置主题，实时预览 |
+| 封面显示 | – | ❌ | TUI 只显示文字卡片 |
+| 发送到 Kindle | ❌ | ❌ | `--send-to-kindle` 目前总是提示"未配置" |
+| 导入微信读书 |  ✅  | ❌ |  |
+| 电子书元数据（查询 / 编辑） | ❌ | ❌ | 计划先做只读 |
+| MCP 服务器 / Agent 插件 | ❌ | – | `zlib-mcp` 只有骨架，没有 JSON-RPC 循环 |
+| Homebrew / winget / 安装脚本 / `update` | ❌ | – | 目前只有 GitHub Release 二进制 |
+
+## 安装
+
+### 下载二进制
+
+在 [Releases](../../releases) 下载对应平台的压缩包，解压后把 `zlib`、`zlib-tui` 放到 `PATH` 里。
+
+| 平台 | 文件名中的 target |
+| --- | --- |
+| Linux x86_64 / arm64（静态链接 musl，不依赖 glibc） | `x86_64-unknown-linux-musl` / `aarch64-unknown-linux-musl` |
+| macOS Intel / Apple Silicon | `x86_64-apple-darwin` / `aarch64-apple-darwin` |
+| Windows x86_64 | `x86_64-pc-windows-msvc`（`.zip`，其余为 `.tar.gz`） |
+
+压缩包名形如 `zlib-v0.1.0-x86_64-unknown-linux-musl.tar.gz`，里面有 `zlib`、`zlib-tui`、`zlib-mcp` 和 `README.md`。
+同一个 Release 里的 `SHA256SUMS.txt` 可用来校验。
+
+### 从源码构建
+
+需要 **Rust 1.88 或更新**（部分依赖使用 edition 2024）。
+
+```sh
+git clone <本仓库>
+cd zlib-rs
+
+# 编译（产物在 target/release/）
+cargo build --release --locked -p zlib-cli -p zlib-tui
+
+# 或者安装到 ~/.cargo/bin
+cargo install --path crates/zlib-cli --locked   # 安装 zlib
+cargo install --path crates/zlib-tui --locked   # 安装 zlib-tui
+```
+
+## 快速开始
+
+你需要一个 Z-Library 账号。
+
+```sh
+# 1. 登录（不带参数时会询问邮箱和密码，密码不回显）
+zlib login
+
+# 2. 搜索，第一列的 id:hash 就是下载要用的编号
+zlib search dune --ext epub
+
+# 3. 下载
+zlib download 1234567:abcdef1234 --dir ~/Books
+```
+
+或者直接用终端界面：
+
+```sh
+zlib-tui
+```
+
+按 `/` 打开命令面板，选 `/search`，输入书名，按 `Ctrl+S` 搜索（也可以直接输入 `/search dune` 回车）；选中一本书按 `Enter`，确认后选择下载目录。
+
+**默认域名连不上怎么办？** 先不要登录，运行 `zlib doctor` 看当前网络下哪些域名可用，再用 `zlib config domain <域名>` 切换；也可以在 `zlib-tui` 里用 `/doctor`。之后再登录。
+
+## 命令行用法
+
+```sh
+zlib --help
+zlib <命令> --help
+```
+
+| 命令 | 说明 |
+| --- | --- |
+| `zlib login [--email ..] [--password ..] [--domain ..] [--cookies <文件>]` | 登录并保存会话 |
+| `zlib logout` | 清除已保存的会话 |
+| `zlib search <关键词...> [筛选] [-p 页码] [-n 每页数量] [--full-title] [--json]` | 搜索 |
+| `zlib download <id:hash> [--dir <目录>]` | 下载一本书 |
+| `zlib saved [-p 页码]`（别名 `favorites`） | 收藏列表 |
+| `zlib recommended` | 推荐书单 |
+| `zlib popular`（别名 `most-popular`） | 最受欢迎书单 |
+| `zlib history [-p 页码]` | 下载历史 |
+| `zlib delete-history <id>` | 从服务器的下载历史里删除一条（本地文件不动）；接受数字 id 或 `id:hash` |
+| `zlib profile` | 账号信息与每日下载额度 |
+| `zlib doctor` | 检查哪些域名可用 |
+| `zlib mirrors list \| add <url> \| remove <url>` | 管理你信任的镜像 |
+| `zlib config [show \| download-dir [路径] \| domain [url]]` | 查看或修改设置 |
+
+列表类命令（`search`、`saved`、`recommended`、`popular`、`history`）都支持 `--full-title`（不截断书名）和 `--json`；`profile`、`doctor` 支持 `--json`。
+
+### 登录
+
+不带参数时在终端里询问：邮箱框里直接回车会使用上次登录的邮箱，密码输入不回显。
+
+```sh
+zlib login
+zlib login --domain https://z-lib.gd                  # 指定域名
+printf 'me@example.com\nmy-password\n' | zlib login   # 管道输入（脚本用）
+zlib login --email me@example.com --password '...'    # 不推荐：密码会留在 shell 历史和 ps 里
+```
+
+提示文字写到 stderr，stdout 保持干净。
+
+**用浏览器的登录态登录**（账号无法用密码登录时）：用浏览器扩展在已登录的 Z-Library 页面导出 Netscape 格式的 `cookies.txt`，然后
+
+```sh
+zlib login --cookies ~/Downloads/cookies.txt
+zlib profile        # 验证会话是否可用
+```
+
+只会导入适用于目标域名根路径的未过期 Cookie，并要求文件里有 `remix_userid` 和 `remix_userkey`。导入不联网，所以请用 `zlib profile` 确认。
+
+### 搜索
+
+多个词会合并成一个查询，不需要加引号：
+
+```sh
+zlib search the three body problem
+zlib search 三体 -n 20 -p 2
+zlib search dune --ext epub,pdf --language english --from-year 1990 --to-year 2020 --exact --order year
+```
+
+| 筛选 | 说明 |
+| --- | --- |
+| `--ext`（别名 `--format`） | 文件格式：`txt pdf fb2 epub lit mobi rtf djv djvu azw azw3`；可重复或用逗号分隔 |
+| `--language` | 语言：`english chinese russian french german spanish japanese korean italian portuguese arabic dutch polish turkish hindi` |
+| `--from-year` / `--to-year` | 出版年份，四位数（1000–9999），起始不能晚于结束 |
+| `--exact` | 精确匹配 |
+| `--order` | `popular bestmatch date_created date_updated date year titleA title filesize filesizeA`，另有别名 `newest`、`recent` |
+
+- 参数在联网**之前**校验：写错格式或年份会立刻报错并列出合法取值，不会先等一次网络。
+- 每页默认 50 条（`-n` / `--count`，旧名 `--limit` 仍可用），页码 `-p` / `--page`。
+- 想要交互式的搜索表单和书单浏览，请用 `zlib-tui`。
+
+### 下载
+
+搜索结果每行第一列是书的编号，形如 `1234567:abcdef1234`（数字 id + 哈希），原样传给 `download`：
+
+```sh
+zlib download 1234567:abcdef1234
+zlib download 1234567:abcdef1234 --dir ~/Books
+```
+
+保存目录的优先级：`--dir` > `ZLIB_DOWNLOAD_DIR` 环境变量 > `zlib config download-dir` 设置的默认目录 > 当前目录。
+
+- 文件名取自服务器返回的 `Content-Disposition`，不是用书名拼出来的。
+- 下载失败会自动重试（默认 3 次，可用 `ZLIB_DOWNLOAD_RETRIES` 调整），写入使用临时文件 + 原子改名，中途失败不会留下半截文件。
+
+### 域名、镜像与设置
+
+```sh
+zlib doctor                        # 只列出确认可用的域名，* 标出当前域名；没有可用域名时退出码为 1
+zlib doctor --json                 # 可用域名的 JSON 数组
+zlib config                        # 配置目录、当前域名、下载目录、是否已登录
+zlib config domain https://z-lib.gd          # 切换域名（会先检查可用性，--force 跳过检查）
+zlib config download-dir ~/Books   # 设置默认下载目录（目录必须已存在）
+zlib mirrors list
+zlib mirrors add https://example.org         # 检查对方真的是 Z-Library 后，询问是否信任
+zlib mirrors add https://example.org --yes   # 脚本用：跳过询问
+zlib mirrors remove https://example.org
+```
+
+**信任镜像意味着你的登录 Cookie 会发给它。** `mirrors add` 会先探测对方是否真的以 Z-Library 的方式应答，再要求你明确确认；没有终端又没带 `--yes` 时会拒绝。"可用"要求拿到 Z-Library 自己的应答，而不是随便一个 200。
+
+### JSON 输出
+
+结构与 Go 版一致，已有的脚本和 Agent 可以原样使用。**书的 `id` 一律输出为 `id:hash`**（`download` 要的就是这个形式）：
+
+| 命令 | 输出 |
+| --- | --- |
+| `search --json` | `{"books": [...], "page": 1, "total_pages": 5}` |
+| `saved` / `recommended` / `popular --json` | 书的数组（没有结果时是 `[]`） |
+| `history --json` | `{"items": [...], "page": 1, "total_pages": 3}` |
+| `profile --json` | 账号字段，额度（`daily_amount`、`daily_allowed`、`daily_remaining`）平铺在顶层；`quota_known` 为 `false` 时 0 不代表额度用完 |
+| `doctor --json` | 可用域名的数组；没有可用域名时输出 `[]` 且退出码为 1 |
+
+JSON 是单行紧凑格式，方便 `jq` 处理；未设置的可选字段会被省略，而不是输出 `null`。
+
+### 等待与错误
+
+- 联网命令等待期间在 stderr 显示 spinner（响应很快时不出现；stderr 被重定向时不输出任何控制字符）。
+- 失败时在 stderr 输出 `✗ Error: ...` 并以退出码 1 结束；参数错误的退出码是 2。
+- 连接类错误会给出"换个域名"的提示：用 `zlib doctor` 和 `zlib config domain` 处理。
+- `RUST_LOG=debug zlib ...` 可以打开详细日志。
+
+## 终端界面用法
+
+```sh
+zlib-tui
+```
+
+没有已保存的会话时直接打开登录表单；`Esc` 回到未登录首页，首页按 `Enter` 再次登录。已登录时首页列出所有命令。**每个界面的底部都会列出当前可用的按键。**
+
+### 命令
+
+首页按 `/` 打开命令面板（书单页用 `Ctrl+K`）。输入时过滤命令，`↑/↓` 选择，`Tab` 补全，`Enter` 执行（只输入了命令名的一部分也会执行选中的那个）；带参数时直接执行，例如 `/search dune`。
+
+| 命令 | 说明 |
+| --- | --- |
+| `/search [关键词]` | 带筛选的搜索；带关键词则直接搜索 |
+| `/favorites` | 收藏 |
+| `/recommended` | 推荐 |
+| `/most-popular` | 最受欢迎 |
+| `/history` | 下载历史 |
+| `/profile` | 账号信息与每日下载额度 |
+| `/config` | 设置首页 |
+| `/config domain` | 域名：检测、切换、添加 / 移除你信任的镜像 |
+| `/config download` | 默认下载目录 |
+| `/theme` | 颜色主题（上下移动实时预览，`Enter` 保存，`Esc` 取消） |
+| `/doctor` | 并发检查所有已知域名，只列出可用的 |
+| `/login` `/logout` `/quit` | 登录 / 退出登录 / 退出 |
+
+需要登录的命令在未登录时不会执行：它会被记下来，登录成功后**自动继续执行**。
+
+### 书单页（搜索结果、收藏、推荐、最受欢迎、历史）
+
+| 按键 | 作用 |
+| --- | --- |
+| `↑/↓` 或 `j/k` | 选择；`PgUp/PgDn` 翻屏，`Home/End` 跳到首尾 |
+| `←/→` | 上一页 / 下一页（搜索、收藏、历史；推荐和最受欢迎没有分页） |
+| `i` | 书籍详情 |
+| `Enter` | 下载所选书籍：确认 → 选目录 → 进度 → 完成页 |
+| `Ctrl+F` | 修改当前搜索的关键词和筛选（仅搜索结果） |
+| `x` | 从下载历史里删除所选（仅历史，需确认；本地文件不动） |
+| `Ctrl+K` | 打开命令面板 |
+| `q` / `Esc` | 返回（在详情里先关闭详情） |
+
+选中书籍的详情在停留约 140 毫秒后才加载，并按书缓存，快速滚动不会逐本发请求。
+
+### 搜索表单
+
+查询词、起止年份、语言（多选）、格式（多选，一个都不选表示不限）、精确匹配、排序。
+
+`Tab` / `Shift+Tab` 切换字段；在查询框里 `Enter` 直接搜索；在语言、格式、排序上 `Enter` 打开选择器（`Space` 切换，`Ctrl+A` 全选 / 清空）；`Ctrl+S` 在任何位置提交；`Esc` 取消。校验错误（例如结束年份早于起始年份）显示在对应字段下面。年份规则与命令行相同（四位数）。
+
+### 下载
+
+确认后进入目录选择：
+
+- **Download here** 使用显示的目录（初始为默认下载目录，没有则为当前目录）。
+- **Choose another folder** 打开文件夹浏览器：`Enter` 进入、`←` 回上级、`Space` 选定当前文件夹、`/` 或 `e` 手输路径。
+- 这里选的目录**只用于这一次下载**，不会改默认值；要改默认值用 `/config download`。
+
+下载中 `Esc` 取消；完成页显示完整保存路径，按 `Enter` 返回；失败页按 `r` 重试（沿用同一本书和同一目录）。错误信息里的签名下载链接一律隐藏。
+
+### 连接失败
+
+任何页面遇到连接类错误（超时、DNS、握手失败、被 DiamWall 拦截、重定向循环、下载停滞）时，用同样的话术和按键：
+
+| 按键 | 作用 |
+| --- | --- |
+| `r` | 重试 |
+| `d` | 打开域名页换一个域名，关闭后自动重新执行刚才失败的命令 |
+| `Esc` | 返回 |
+
+### 域名页与 doctor
+
+`/doctor` 并发检查所有已知域名，只列出**确认可用**的，`●` 标出当前域名，`Enter` 切换。
+
+`/config domain` 在同一页面里列出你信任的镜像和内置域名，检查结果陆续出现（✓ 可用 / ✗ 不可用及原因）。`Enter` 切换，`a` 添加镜像，`d` 移除镜像，`r` 重新检查。
+
+内置域名：`1lib.sk`、`article.sk`、`articles.sk`、`z-lib.by`、`z-lib.fm`、`z-lib.gd`、`z-lib.gl`、`z-lib.sk`、`z-library.ec`、`z-library.im`、`z-library.qa`、`z-library.sk`、`z-library.website`、`zlib.bz`（及其子域名）。其它域名必须先作为镜像被你信任才能使用。
+
+## 配置与数据
+
+### 文件位置
+
+| 文件 | 内容 |
+| --- | --- |
+| `session.json` | 登录会话（Cookie + 所用域名）。Unix 上权限为 `0600` |
+| `config.json` | 主题、上次登录邮箱、信任的镜像、默认下载目录、首选域名 |
+
+所在目录在**所有平台**都是 `~/.config/zlib`（Windows 上是 `%USERPROFILE%\.config\zlib`），与 Go 版相同，所以两个版本可以共用同一份会话和配置。
+
+两个文件都用"写临时文件再原子改名"的方式保存。
+
+> **旧位置自动迁移**：早先的 Rust 版本在 macOS 用 `~/Library/Application Support/zlib`、在 Windows 用 `%APPDATA%\zlib`（设置了 `XDG_CONFIG_HOME` 的 Linux 用 `$XDG_CONFIG_HOME/zlib`）。首次运行时，如果新目录里缺少 `session.json` / `config.json` 而旧位置里有，会把它们**复制**过来。旧文件不会被删除，新目录里已有的文件也不会被覆盖。
+
+### 环境变量
+
+| 变量 | 作用范围 | 说明 |
+| --- | --- | --- |
+| `ZLIB_PROXY` | 命令行、TUI | 代理地址，例如 `http://127.0.0.1:7890` |
+| `ZLIB_DOWNLOAD_RETRIES` | 命令行、TUI | 下载重试次数，默认 3 |
+| `ZLIB_DOWNLOAD_DIR` | 命令行、TUI | 默认下载目录；优先于 `config.json` 里保存的值 |
+| `ZLIB_THEME` | TUI | 主题名；优先于 `config.json` 里保存的值 |
+| `RUST_LOG` | 命令行 | 日志级别，例如 `debug` |
+
+**不读取 `.env` 文件。**
+
+## 从 Go 版迁移
+
+### 已有的会话和配置能直接用
+
+文件格式兼容，目录在所有平台上也相同（`~/.config/zlib`），**什么都不用做**。已有的 Go 版会话直接可用。
+
+Go 版的 `session.json` 里可能有 Rust 版不认识的 `mode` 字段，Rust 版会忽略它，并在下次保存时丢掉。
+
+### 命令对照
+
+| Go 版 | Rust 版 |
+| --- | --- |
+| `zlib tui` | 独立的二进制 `zlib-tui` |
+| `zlib search "x" --count 20` | 相同（`-n 20`，旧名 `--limit` 也可用） |
+| `zlib search ... --ext --language --from-year --to-year --exact --order --json --full-title` | 相同；取值校验更严格（写错会列出合法取值） |
+| `zlib favorites` / `zlib most-popular` | 相同（`saved` / `popular` 的别名） |
+| `zlib history` / `zlib profile` / `zlib doctor` | 相同；`history` 的 `--download` / `--delete` / `--format` 未迁移 |
+| `zlib mirrors list/add/remove` | 相同；`add` 增加了 `--yes` |
+| `zlib login --cookies <文件>` | 相同 |
+| `zlib theme` | TUI 的 `/theme` |
+| 不带参数的 `zlib search` / `zlib history`（交互界面） | 用 `zlib-tui` |
+| `zlib kindle ...` / `zlib weread ...` / `zlib meta ...` / `zlib mcp` / `zlib update` | 未迁移 |
+
+### 环境变量对照
+
+Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOAD_RETRIES`、`ZLIB_DOWNLOAD_DIR`、`ZLIB_THEME`。
+
+下面这些**没有迁移**：`ZLIB_DOMAIN`（改用 `login --domain` 或 `config domain`）、`ZLIB_SMTP_PWD`、`ZLIB_WEREAD_PROXY`、`ZLIB_WEREAD_API_KEY`、`ZLIB_GOOGLE_BOOKS_KEY`、`ZLIB_METADATA_SOURCES`、`ZLIB_METADATA_RESULTS`、`ZLIB_FILENAME_FORMAT`、`ZLIB_SEARCH_EXTENSIONS`。
+
+### 代码对照
+
+| Go 版（`internal/…`） | Rust 版（`crates/…`） | 职责 |
+| --- | --- | --- |
+| `zlib` | `zlib-core` | 域名策略、HTTP 客户端、EAPI 协议、下载、域名探测、错误类型 |
+| `config` | `zlib-config` | 会话与配置的读写、原子写入 |
+| `cli`（用例逻辑） | `zlib-app` | 登录、Cookie 导入、下载、设置、域名用例；前端共用 |
+| `cli`（Cobra 命令） | `zlib-cli` | 命令行 |
+| `cli`（Bubble Tea 外壳） | `zlib-tui` | 终端界面（ratatui） |
+| `cli/mcp.go` | `zlib-mcp` | MCP 服务器（骨架） |
+| `ebookmeta` / `metasource` / `weread` | `zlib-ebookmeta` / `zlib-metasource` / `zlib-weread` | 接口骨架 |
+| `guard` | `zlib-guard` | 架构约束测试 |
+| `scripts/check.sh` | `xtask` | 统一检查入口 |
+
+### 行为上刻意不同的地方
+
+- **前端之间互不依赖**。Go 版把命令行、TUI、MCP 都放在 `internal/cli` 一个包里，互相复用私有函数；这里拆成三个二进制，业务逻辑只放在 `zlib-app`。
+- **错误是类型而不是字符串**。`zlib-core` 的 `ClientError` 对应 Go 版 `errors.go` 里的每个错误值，`zlib-app` 有自己的 `AppError`，需要时可以精确匹配。
+- **域名经过类型校验**。只有通过 `AllowedDomain` 校验的域名才能发请求，未校验的域名在类型层面就无法进入请求层。
+- **筛选值经过校验**。Go 版把语言、格式原样发给服务端；这里只接受已知的取值，拼写错误会立刻报错而不是得到空结果。
+- **对服务器数据容错**。服务器返回的 JSON 里常有 `null`（例如某本书的 `publisher: null`）。所有响应都对 `null` 和类型漂移容错：缺失或类型不对的展示字段退化为空值，格式异常的条目会被跳过，而不是让整页结果解析失败（见 `zlib-core/src/lenient.rs`）。
+- **下载文件名**取自 `Content-Disposition`；Go 版的 `ZLIB_FILENAME_FORMAT` 没有迁移。
+
+## 项目结构
+
+```text
+crates/
+  zlib-core/        协议与客户端：域名策略 · EAPI · 下载 · 域名探测
+  zlib-config/      session.json / config.json 与原子写入
+  zlib-app/         应用用例：登录 · Cookie 导入 · 下载 · 设置 · 域名
+  zlib-cli/         二进制 zlib
+  zlib-tui/         二进制 zlib-tui
+  zlib-mcp/         二进制 zlib-mcp（骨架）
+  zlib-ebookmeta/   电子书解析（骨架）
+  zlib-metasource/  元数据来源（骨架）
+  zlib-weread/      微信读书（骨架）
+  zlib-guard/       架构约束测试
+xtask/              统一检查入口
+```
+
+依赖方向：前端（`zlib-cli` / `zlib-tui` / `zlib-mcp`）→ `zlib-app` → `zlib-core` / `zlib-config`。前端之间互不依赖。
+
+`zlib-guard` 用测试固化了几条无法靠类型系统保证的约定：
+
+- 只有各二进制的 `main.rs` 可以调用 `process::exit`。
+- 除 `zlib-config` 外，没有 crate 重新定义 `Session`。
+- `.gitignore` 必须忽略 `target/`。
+- `zlib-core` 不得依赖更高层的 crate。
+- 三个前端 crate 互不依赖。
+
+## 开发与发布
+
+```sh
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all -- --check
+```
+
+- `cargo xtask check` 依次运行 fmt、clippy、test、`cargo deny check`。最后一步需要安装 `cargo-deny` 并在仓库根放置 `deny.toml`，目前仓库里还没有这个文件，所以完整流水线会在最后一步失败。
+- 代码库里的 rustfmt 检查目前**不阻塞** CI：部分既有文件还没有格式化。`cargo fmt --all` 跑一次并提交后，可以去掉 `.github/workflows/ci.yml` 里 fmt 任务的 `continue-on-error`。
+
+### CI
+
+`.github/workflows/ci.yml` 在 push / PR 时运行：clippy（`-D warnings`）、Linux / macOS / Windows 三平台测试、rustfmt（不阻塞）。
+
+### 发布
+
+`.github/workflows/release.yml` 在推送 `v*` tag 时为 5 个目标编译并发布到 GitHub Release，同时附带 `SHA256SUMS.txt`。
+
+```sh
+# 1. 修改根 Cargo.toml 的 [workspace.package] version 并提交
+# 2. 打 tag 并推送（tag 必须与版本号一致，否则流水线直接失败）
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+带连字符的 tag（如 `v0.2.0-rc.1`）会标成 Pre-release。也可以在 Actions 页面手动触发，只编译并上传产物、不创建 Release。
+
+## 已知限制
+
+- **Kindle、微信读书、元数据**：未迁移。`download --send-to-kindle` / `--send-to-weread` 只会输出"未配置"，下载本身不受影响。电子书元数据计划先做只读。
+- **命令行没有交互界面**：没有搜索表单和书单浏览，这些在 `zlib-tui` 里。也没有书籍详情命令。
+- **`history` 只能查看**：Go 版的 `--download`、`--delete`、`--format` 没有迁移；删除请用 `delete-history`。
+- **TUI 不支持 Cookie 导入登录**，只有命令行的 `zlib login --cookies`。
+- **没有封面显示**。
+- **`zlib-mcp` 不可用**：只注册了工具列表，没有实现 stdio JSON-RPC 循环。
+- **未在真实服务器上做完整验证**：协议实现对照 Go 源码逐个端点核对并有单元测试，列表和资料的文本/JSON 输出也有单元测试；但登录、真实书单渲染、完整下载流程需要用你自己的账号走一遍。遇到问题请附上完整的错误输出。

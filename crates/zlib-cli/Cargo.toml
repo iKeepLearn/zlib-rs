@@ -1,0 +1,27 @@
+[package]
+name = "zlib-cli"
+description = "CLI frontend: argument parsing and plain-text rendering only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zlib"
+path = "src/main.rs"
+
+[dependencies]
+zlib-core = { workspace = true }
+zlib-app = { workspace = true }
+zlib-weread = { workspace = true }
+zlib-ebookmeta = { workspace = true }
+zlib-metasource = { workspace = true }
+qr2term = { workspace = true }
+indicatif = { workspace = true }
+clap = { workspace = true }
+rpassword = { workspace = true }
+serde_json = { workspace = true }
+unicode-width = { workspace = true }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

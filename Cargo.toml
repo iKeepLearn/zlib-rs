@@ -1,0 +1,81 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/zlib-core",
+    "crates/zlib-config",
+    "crates/zlib-metasource",
+    "crates/zlib-ebookmeta",
+    "crates/zlib-weread",
+    "crates/zlib-app",
+    "crates/zlib-cli",
+    "crates/zlib-tui",
+    "crates/zlib-mcp",
+    "crates/zlib-guard",
+    "xtask",
+]
+
+# 整个 workspace 共享的二进制/库元数据与 lint 基线，各 crate 用 `*.workspace = true` 继承，
+# 避免 Go 版本里 14 条架构规则要靠独立 guard 包+测试巡检；凡是能用 lint 表达的规则，
+# 在 Rust 里直接提升为编译期/clippy 检查项。
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+# --- 异步运行时 / HTTP ---
+# time: Client::download 用 tokio::time::sleep/timeout 做退避重试与 stall 检测。
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "fs", "io-util", "process", "time", "sync"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "cookies", "rustls", "gzip", "stream", "query", "form"] }
+futures = "0.3"
+
+# --- 错误处理 ---
+thiserror = "2"
+anyhow = "1"
+
+# --- 序列化 ---
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# --- CLI / TUI ---
+clap = { version = "4", features = ["derive", "env"] }
+# 读取不回显的密码（登录交互）。
+rpassword = "7"
+ratatui = "0.30"
+crossterm = "0.29"
+indicatif = "0.18"
+
+# --- 日志 ---
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# --- 工具 ---
+# 注意：url / dirs / tempfile 是被实际代码使用的最小工具集。之前版本里
+# 声明过 regex / bytes / chrono 但没有任何源文件引用它们——清理掉，保持
+# "最小依赖"的 Rust 最佳实践，而不是照 Go 版本的 import 列表机械搬运。
+url = "2"
+dirs = "7"
+tempfile = "3"
+# 终端显示宽度（CJK/全角字符占 2 列）；与 ratatui 依赖的版本保持一致，避免重复编译。
+unicode-width = "0.2"
+regex = "1"
+async-trait = "0.1"
+qr2term = "0.3.3"
+
+# --- 内部 crate 相互依赖 ---
+zlib-core = { path = "crates/zlib-core" }
+zlib-config = { path = "crates/zlib-config" }
+zlib-metasource = { path = "crates/zlib-metasource" }
+zlib-ebookmeta = { path = "crates/zlib-ebookmeta" }
+zlib-weread = { path = "crates/zlib-weread" }
+zlib-app = { path = "crates/zlib-app" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.dev]
+# 调试构建也开 1 级优化，保证本地跑真实网络请求时不至于太慢（编译期权衡，非正确性相关）。
+opt-level = 1

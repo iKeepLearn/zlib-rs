@@ -1,0 +1,22 @@
+[package]
+name = "zlib-mcp"
+description = "MCP server over stdio — depends only on zlib-app, never on zlib-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zlib-mcp"
+path = "src/main.rs"
+
+[dependencies]
+# zlib-core 目前没有被直接引用（只通过 zlib-app 间接使用）；实现真实的
+# stdio JSON-RPC 循环、把 search_books/get_book/download_book 工具路由到
+# 具体的 Client 方法时会需要它的类型（Book/SearchResult/...），到时候加回来。
+zlib-app = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

@@ -1,0 +1,23 @@
+[package]
+name = "zlib-tui"
+description = "TUI frontend (ratatui) — depends only on zlib-app/zlib-core, never on zlib-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zlib-tui"
+path = "src/main.rs"
+
+[dependencies]
+# 业务用例全部经由 zlib-app；zlib-core 只用于取领域类型（Book / SearchOptions 等）。
+zlib-app = { workspace = true }
+zlib-core = { workspace = true }
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+unicode-width = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
