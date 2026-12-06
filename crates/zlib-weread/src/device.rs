@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn sha1_hex_matches_known_vector() {
         // "abc" 的 SHA-1 是一个广为人知的测试向量。
-        assert_eq!(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89");
+        assert_eq!(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
     }
 
     #[test]
