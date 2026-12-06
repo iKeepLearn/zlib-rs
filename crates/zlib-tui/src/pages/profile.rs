@@ -7,14 +7,14 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 use zlib_core::UserProfile;
 
 use crate::keys;
 use crate::netfail;
-use crate::page::{new_id, Cx, Err, Nav, Page, ScreenId, TaskMsg};
+use crate::page::{Cx, Err, Nav, Page, ScreenId, TaskMsg, new_id};
 use crate::text;
 use crate::theme::Theme;
 use crate::widgets::{self, bold, fg};
@@ -310,7 +310,7 @@ impl Page for ProfilePage {
 mod tests {
     use super::*;
     use crate::keys::key;
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;

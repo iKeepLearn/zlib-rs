@@ -4,7 +4,7 @@
 //! 参数解析成领域类型 `SearchOptions` 的过程是纯函数，错误信息会列出所有合法取值——
 //! 用户敲错 `--ext epbu` 时应该立刻知道该写什么，而不是得到一个空结果。
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use clap::Args;
 use zlib_core::{Extension, Language, OrderOption, SearchOptions};
 
@@ -198,20 +198,24 @@ mod tests {
 
     #[test]
     fn a_single_filter_is_enough_to_produce_options() {
-        assert!(SearchFilters {
-            exact: true,
-            ..filters()
-        }
-        .to_options()
-        .unwrap()
-        .is_some());
-        assert!(SearchFilters {
-            from_year: Some(2000),
-            ..filters()
-        }
-        .to_options()
-        .unwrap()
-        .is_some());
+        assert!(
+            SearchFilters {
+                exact: true,
+                ..filters()
+            }
+            .to_options()
+            .unwrap()
+            .is_some()
+        );
+        assert!(
+            SearchFilters {
+                from_year: Some(2000),
+                ..filters()
+            }
+            .to_options()
+            .unwrap()
+            .is_some()
+        );
     }
 
     #[test]

@@ -11,16 +11,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::Frame;
 use tokio::sync::mpsc::UnboundedSender;
 use zlib_app::{LoginService, SettingsService};
 use zlib_core::{Client, SearchOptions};
 
 use crate::home;
 use crate::keys;
-use crate::page::{Cx, Event, Nav, Page, TaskMsg, Tone, APP_ID};
+use crate::page::{APP_ID, Cx, Event, Nav, Page, TaskMsg, Tone};
 use crate::pages::config::{ConfigPage, DownloadSettingsPage};
 use crate::pages::confirm::ConfirmPage;
 use crate::pages::doctor::DoctorPage;
@@ -479,10 +479,10 @@ fn cx_spawn_logout(cx: &Cx) {
 mod tests {
     use super::*;
     use crate::keys::{ctrl, key};
-    use crate::page::{new_id, Action, ScreenId};
+    use crate::page::{Action, ScreenId, new_id};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
-    use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     fn signed_in() -> (App, UnboundedReceiver<Event>) {
         let (tx, rx) = unbounded_channel();

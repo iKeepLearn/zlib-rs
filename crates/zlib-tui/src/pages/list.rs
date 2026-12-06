@@ -13,17 +13,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 use tokio::task::AbortHandle;
 use zlib_app::AppError;
 use zlib_core::{Book, Client, DownloadHistoryItem, SearchOptions};
 
 use crate::keys;
 use crate::netfail;
-use crate::page::{new_id, Action, BookPage, Cx, Entry, Err, Nav, Page, ScreenId, TaskMsg};
+use crate::page::{Action, BookPage, Cx, Entry, Err, Nav, Page, ScreenId, TaskMsg, new_id};
 use crate::pages::confirm::ConfirmPage;
 use crate::pages::dir_picker::DirPicker;
 use crate::pages::search_form::{self, SearchFormPage};
@@ -697,7 +697,7 @@ impl Page for ListPage {
             "i" if !self.entries.is_empty() => self.detail_open = true,
             "enter" => return self.confirm_download(),
             "ctrl+f" if matches!(self.source, Source::Search { .. }) => {
-                return self.open_filters(cx)
+                return self.open_filters(cx);
             }
             "x" | "delete" if matches!(self.source, Source::History) && !self.deleting => {
                 if let Some(book) = self.selected_book() {
@@ -1067,7 +1067,7 @@ impl ListPage {
 mod tests {
     use super::*;
     use crate::keys::{ctrl, key};
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;

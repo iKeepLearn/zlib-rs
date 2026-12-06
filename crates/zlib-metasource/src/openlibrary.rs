@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use crate::isbn::normalize_isbn;
 use crate::source::{
-    get_json, new_http_client, Candidate, HostPolicy, Identifier, Query, Source, SourceError,
+    Candidate, HostPolicy, Identifier, Query, Source, SourceError, get_json, new_http_client,
 };
 use crate::text::{main_title, normalize_date, normalize_language};
 
@@ -40,10 +40,18 @@ impl OpenLibrary {
             .unwrap_or_default();
         // 两个分支都是字符串字面量，天然具有 'static 生命周期，不需要
         // 额外的转换函数——字面量常量本身就是 &'static str。
-        let scheme = if base.starts_with("https") { "https" } else { "http" };
+        let scheme = if base.starts_with("https") {
+            "https"
+        } else {
+            "http"
+        };
         let policy = HostPolicy::new([format!(".{host}")]);
         let client = new_http_client(Duration::from_secs(20), policy, scheme);
-        Self { base: base.to_string(), client, limit }
+        Self {
+            base: base.to_string(),
+            client,
+            limit,
+        }
     }
 
     fn fetch_count(&self) -> usize {
@@ -143,7 +151,9 @@ impl OpenLibrary {
         );
         let data: Option<std::collections::HashMap<String, OlEdition>> =
             get_json(&self.client, &url).await?;
-        let Some(data) = data else { return Ok(Vec::new()) };
+        let Some(data) = data else {
+            return Ok(Vec::new());
+        };
 
         let mut out = Vec::new();
         // 用 keys 的顺序而不是 HashMap 的遍历顺序，保证结果顺序与查询一致。
@@ -174,10 +184,16 @@ impl OpenLibrary {
             // 这条记录是通过这个 ISBN 找到的，所以它就是这个版本的 ISBN。
             let isbn_value = key.strip_prefix("ISBN:").unwrap_or(key);
             if let Some(normalized) = normalize_isbn(isbn_value) {
-                c.identifiers.push(Identifier { scheme: "isbn".to_string(), value: normalized });
+                c.identifiers.push(Identifier {
+                    scheme: "isbn".to_string(),
+                    value: normalized,
+                });
             }
             if let Some(ol_id) = e.identifiers.openlibrary.first() {
-                c.identifiers.push(Identifier { scheme: "openlibrary".to_string(), value: clean(ol_id) });
+                c.identifiers.push(Identifier {
+                    scheme: "openlibrary".to_string(),
+                    value: clean(ol_id),
+                });
             }
             out.push(c);
         }
@@ -198,7 +214,9 @@ impl OpenLibrary {
         }
 
         let res: Option<OlSearch> = get_json(&self.client, &url).await?;
-        let Some(res) = res else { return Ok(Vec::new()) };
+        let Some(res) = res else {
+            return Ok(Vec::new());
+        };
 
         let mut out = Vec::new();
         for d in res.docs {
@@ -226,12 +244,17 @@ impl OpenLibrary {
             }
             if let Some(cover_id) = d.cover_i {
                 if cover_id > 0 {
-                    c.cover_url = format!("https://covers.openlibrary.org/b/id/{cover_id}-L.jpg?default=false");
+                    c.cover_url = format!(
+                        "https://covers.openlibrary.org/b/id/{cover_id}-L.jpg?default=false"
+                    );
                 }
             }
             if let Some(id) = d.key.strip_prefix("/works/") {
                 if !id.is_empty() {
-                    c.identifiers.push(Identifier { scheme: "openlibrary-work".to_string(), value: clean(id) });
+                    c.identifiers.push(Identifier {
+                        scheme: "openlibrary-work".to_string(),
+                        value: clean(id),
+                    });
                 }
             }
             out.push(c);
@@ -267,7 +290,11 @@ struct OlSearch {
 }
 
 fn clean(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string()
+    s.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 fn clean_list(items: Vec<String>) -> Vec<String> {
@@ -287,7 +314,10 @@ fn clean_list(items: Vec<String>) -> Vec<String> {
 }
 
 fn first_non_empty(vals: &[&str]) -> String {
-    vals.iter().find(|v| !v.is_empty()).map(|v| v.to_string()).unwrap_or_default()
+    vals.iter()
+        .find(|v| !v.is_empty())
+        .map(|v| v.to_string())
+        .unwrap_or_default()
 }
 
 fn urlencode(s: &str) -> String {
@@ -323,7 +353,10 @@ mod tests {
     #[test]
     fn fetch_count_falls_back_to_default_for_zero_or_absurd_limit() {
         assert_eq!(fetch_count(0, 100), 2 * crate::merge::DEFAULT_MAX_RESULTS);
-        assert_eq!(fetch_count(99999, 100), 2 * crate::merge::DEFAULT_MAX_RESULTS);
+        assert_eq!(
+            fetch_count(99999, 100),
+            2 * crate::merge::DEFAULT_MAX_RESULTS
+        );
     }
 
     #[test]
@@ -333,7 +366,11 @@ mod tests {
 
     #[test]
     fn clean_list_dedupes_case_insensitively() {
-        let out = clean_list(vec!["Fiction".to_string(), "fiction".to_string(), "Adventure".to_string()]);
+        let out = clean_list(vec![
+            "Fiction".to_string(),
+            "fiction".to_string(),
+            "Adventure".to_string(),
+        ]);
         assert_eq!(out, vec!["Fiction".to_string(), "Adventure".to_string()]);
     }
 
@@ -350,8 +387,14 @@ mod tests {
             title: "Dune".to_string(),
             ..Default::default()
         };
-        let result = source.identify(&q).await.expect("real API call should succeed");
-        assert!(!result.is_empty(), "Dune's well-known ISBN should return at least one candidate");
+        let result = source
+            .identify(&q)
+            .await
+            .expect("real API call should succeed");
+        assert!(
+            !result.is_empty(),
+            "Dune's well-known ISBN should return at least one candidate"
+        );
         assert!(result[0].edition_level);
     }
 }

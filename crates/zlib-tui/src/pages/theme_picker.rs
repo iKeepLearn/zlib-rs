@@ -1,15 +1,15 @@
 //! 主题选择器：输入过滤，↑/↓ 实时预览，Enter 保存，Esc 取消（先清过滤，再退出并恢复原主题）。
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 use zlib_app::SettingsService;
 
 use crate::input::TextInput;
 use crate::keys;
-use crate::page::{new_id, Cx, Nav, Page, ScreenId};
-use crate::theme::{named_theme, Theme, THEME_ORDER};
+use crate::page::{Cx, Nav, Page, ScreenId, new_id};
+use crate::theme::{THEME_ORDER, Theme, named_theme};
 use crate::widgets::{self, fg, list_row};
 
 pub struct ThemePage {
@@ -174,7 +174,7 @@ impl Page for ThemePage {
 mod tests {
     use super::*;
     use crate::keys::key;
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;

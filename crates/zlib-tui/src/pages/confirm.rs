@@ -5,13 +5,13 @@
 //! `Nav::Action(list_id, ..)` 到达书单时，对话框已经不在栈里。
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 
 use crate::keys;
-use crate::page::{new_id, Cx, Nav, Page, ScreenId};
+use crate::page::{Cx, Nav, Page, ScreenId, new_id};
 use crate::text;
 use crate::theme::Theme;
 use crate::widgets::{self, bold, fg};
@@ -163,7 +163,7 @@ mod tests {
     use super::*;
     use crate::keys::key;
     use crate::page::Action;
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;

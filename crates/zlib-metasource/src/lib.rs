@@ -50,18 +50,18 @@ pub use isbn::normalize_isbn;
 // 像是在调用模块，容易引起阅读歧义。调用方请显式写
 // `zlib_metasource::lookup::lookup(...)`。
 pub use lookup::{
+    DEFAULT_SOURCE_NAMES, KNOWN_SOURCE_NAMES, LookupError, LookupResult, NAME_DOUBAN,
+    NAME_GOODREADS, NAME_GOOGLE, NAME_OPEN_LIBRARY, NAME_WEREAD, Options, SourceConfig,
     chinese_book, default_source_names_for, explicit_source_names, new_sources,
-    normalize_source_list, parse_source_names, LookupError, LookupResult, Options, SourceConfig,
-    DEFAULT_SOURCE_NAMES, KNOWN_SOURCE_NAMES, NAME_DOUBAN, NAME_GOODREADS, NAME_GOOGLE,
-    NAME_OPEN_LIBRARY, NAME_WEREAD,
+    normalize_source_list, parse_source_names,
 };
-pub use merge::{rank_and_merge, score_candidate, DEFAULT_MAX_RESULTS, DEFAULT_MIN_SCORE};
+pub use merge::{DEFAULT_MAX_RESULTS, DEFAULT_MIN_SCORE, rank_and_merge, score_candidate};
 pub use openlibrary::OpenLibrary;
 pub use plan::{
-    build_changes, plan as plan_changes, writable_identifier, BuiltChanges, Change,
-    CurrentMetadata, Field, NOTE_CHECK_EDITION, NOTE_OTHER_BOOK,
+    BuiltChanges, Change, CurrentMetadata, Field, NOTE_CHECK_EDITION, NOTE_OTHER_BOOK,
+    build_changes, plan as plan_changes, writable_identifier,
 };
 pub use source::{
-    query_from_file_metadata, series_text, Candidate, HostPolicy, Identifier, Match, Query,
-    Source, SourceError,
+    Candidate, HostPolicy, Identifier, Match, Query, Source, SourceError, query_from_file_metadata,
+    series_text,
 };

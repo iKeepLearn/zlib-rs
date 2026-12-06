@@ -48,7 +48,11 @@ pub struct Book {
     pub edition: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub pages: String,
-    #[serde(default, skip_serializing_if = "String::is_empty", rename = "download_url")]
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        rename = "download_url"
+    )]
     pub download_url: String,
 }
 
@@ -89,17 +93,33 @@ pub struct UserProfile {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub email: String,
-    #[serde(default, skip_serializing_if = "String::is_empty", rename = "kindle_email")]
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        rename = "kindle_email"
+    )]
     pub kindle_email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub premium: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmed: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", rename = "donations_active")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "donations_active"
+    )]
     pub donations_active: Option<bool>,
-    #[serde(default, skip_serializing_if = "String::is_empty", rename = "donations_expire")]
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        rename = "donations_expire"
+    )]
     pub donations_expire: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "personal_domains")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        rename = "personal_domains"
+    )]
     pub personal_domains: Vec<String>,
     /// 对应 Go 版本的 `QuotaKnown`：MCP 工具描述里特别提醒"只有这个字段为真
     /// 且 daily_remaining 为 0 时才能认为配额耗尽"，避免调用方在字段缺失时
@@ -118,7 +138,11 @@ pub struct DownloadHistoryItem {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub authors: Vec<String>,
     pub url: String,
-    #[serde(default, skip_serializing_if = "String::is_empty", rename = "download_url")]
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        rename = "download_url"
+    )]
     pub download_url: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub extension: String,

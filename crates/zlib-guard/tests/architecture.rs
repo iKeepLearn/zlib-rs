@@ -36,8 +36,8 @@ fn all_source_files(root: &str) -> Vec<std::path::PathBuf> {
 fn declared_dependency_names(manifest_path: &str) -> Vec<String> {
     let text = fs::read_to_string(manifest_path)
         .unwrap_or_else(|e| panic!("failed to read {manifest_path}: {e}"));
-    let doc: toml::Value = toml::from_str(&text)
-        .unwrap_or_else(|e| panic!("failed to parse {manifest_path}: {e}"));
+    let doc: toml::Value =
+        toml::from_str(&text).unwrap_or_else(|e| panic!("failed to parse {manifest_path}: {e}"));
 
     let mut names = Vec::new();
     for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
@@ -63,7 +63,12 @@ fn test_only_main_rs_exits() {
     impl<'ast> Visit<'ast> for ExitVisitor {
         fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
             if let syn::Expr::Path(p) = &*call.func {
-                let segs: Vec<_> = p.path.segments.iter().map(|s| s.ident.to_string()).collect();
+                let segs: Vec<_> = p
+                    .path
+                    .segments
+                    .iter()
+                    .map(|s| s.ident.to_string())
+                    .collect();
                 if segs == ["std", "process", "exit"] || segs == ["process", "exit"] {
                     self.found = true;
                 }
@@ -76,8 +81,12 @@ fn test_only_main_rs_exits() {
         if path.file_name().and_then(|n| n.to_str()) == Some("main.rs") {
             continue; // main.rs 允许调用
         }
-        let Ok(src) = fs::read_to_string(&path) else { continue };
-        let Ok(file) = syn::parse_file(&src) else { continue };
+        let Ok(src) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(file) = syn::parse_file(&src) else {
+            continue;
+        };
         let mut visitor = ExitVisitor { found: false };
         visitor.visit_file(&file);
         assert!(
@@ -100,8 +109,12 @@ fn test_no_crate_redefines_session_struct_outside_config() {
         if path.to_string_lossy().contains("zlib-config") {
             continue;
         }
-        let Ok(src) = fs::read_to_string(&path) else { continue };
-        let Ok(file) = syn::parse_file(&src) else { continue };
+        let Ok(src) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(file) = syn::parse_file(&src) else {
+            continue;
+        };
         for item in &file.items {
             if let syn::Item::Struct(s) = item {
                 assert_ne!(
@@ -119,9 +132,12 @@ fn test_no_crate_redefines_session_struct_outside_config() {
 /// 防止二进制被意外提交。
 #[test]
 fn test_gitignore_covers_target_dir() {
-    let gitignore = fs::read_to_string("../../.gitignore").expect(".gitignore must exist at workspace root");
+    let gitignore =
+        fs::read_to_string("../../.gitignore").expect(".gitignore must exist at workspace root");
     assert!(
-        gitignore.lines().any(|l| l.trim() == "/target" || l.trim() == "target/"),
+        gitignore
+            .lines()
+            .any(|l| l.trim() == "/target" || l.trim() == "target/"),
         ".gitignore must exclude the build output directory"
     );
 }

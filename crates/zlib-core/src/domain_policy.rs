@@ -176,11 +176,7 @@ pub fn set_user_mirrors(origins: &[String]) -> std::result::Result<(), Vec<Strin
 
     *USER_MIRRORS.write().expect("user mirrors lock poisoned") = hosts;
 
-    if errs.is_empty() {
-        Ok(())
-    } else {
-        Err(errs)
-    }
+    if errs.is_empty() { Ok(()) } else { Err(errs) }
 }
 
 pub fn user_mirrors() -> Vec<String> {

@@ -44,8 +44,8 @@ pub use client::{Client, ClientBuilder, Credentials, CredentialsSaver};
 pub use cos::{CosCredentials, UploadCredential};
 pub use errors::WeReadError;
 pub use import::{
-    check_import_file, max_import_size, supported_format, ImportProgress, ImportResult, ImportStage,
-    IMPORT_FORMATS,
+    IMPORT_FORMATS, ImportProgress, ImportResult, ImportStage, check_import_file, max_import_size,
+    supported_format,
 };
 pub use login::QrCode;
 pub use user::UserInfo;

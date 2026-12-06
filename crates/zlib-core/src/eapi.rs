@@ -73,7 +73,11 @@ pub struct RawBook {
     pub extension: String,
     #[serde(default)]
     pub filesize: Value,
-    #[serde(default, rename = "filesizeString", deserialize_with = "crate::lenient::string")]
+    #[serde(
+        default,
+        rename = "filesizeString",
+        deserialize_with = "crate::lenient::string"
+    )]
     pub filesize_string: String,
     #[serde(default, deserialize_with = "crate::lenient::string")]
     pub href: String,
@@ -496,8 +500,7 @@ pub fn parse_search_response(
         #[serde(default, deserialize_with = "crate::lenient::or_default")]
         pagination: RawPagination,
     }
-    let envelope: EapiEnvelope<Data> =
-        serde_json::from_slice(body).map_err(ClientError::Json)?;
+    let envelope: EapiEnvelope<Data> = serde_json::from_slice(body).map_err(ClientError::Json)?;
     if envelope.success != 1 {
         let err = if envelope.error.is_empty() {
             "search was rejected".to_string()
@@ -538,8 +541,7 @@ pub fn parse_book_response(
         #[serde(default, deserialize_with = "crate::lenient::or_default")]
         book: RawBook,
     }
-    let envelope: EapiEnvelope<Data> =
-        serde_json::from_slice(body).map_err(ClientError::Json)?;
+    let envelope: EapiEnvelope<Data> = serde_json::from_slice(body).map_err(ClientError::Json)?;
     if envelope.success != 1 {
         let err = if envelope.error.is_empty() {
             "book request was rejected".to_string()
@@ -574,8 +576,7 @@ pub fn parse_login_response(body: &[u8]) -> Result<(String, String), ClientError
         #[serde(default, deserialize_with = "crate::lenient::or_default")]
         user: UserData,
     }
-    let envelope: EapiEnvelope<Data> =
-        serde_json::from_slice(body).map_err(ClientError::Json)?;
+    let envelope: EapiEnvelope<Data> = serde_json::from_slice(body).map_err(ClientError::Json)?;
     if envelope.success != 1 {
         let err = if envelope.error.is_empty() {
             "login was rejected".to_string()
@@ -620,7 +621,11 @@ pub fn parse_profile_response(body: &[u8]) -> Result<UserProfile, ClientError> {
         donations_active: Value,
         #[serde(default, deserialize_with = "crate::lenient::string")]
         donations_expire: String,
-        #[serde(default, rename = "personalDomains", deserialize_with = "crate::lenient::strings")]
+        #[serde(
+            default,
+            rename = "personalDomains",
+            deserialize_with = "crate::lenient::strings"
+        )]
         personal_domains: Vec<String>,
         #[serde(default)]
         downloads_today: Value,
@@ -636,8 +641,7 @@ pub fn parse_profile_response(body: &[u8]) -> Result<UserProfile, ClientError> {
         #[serde(default)]
         user: Option<UserData>,
     }
-    let envelope: EapiEnvelope<Data> =
-        serde_json::from_slice(body).map_err(ClientError::Json)?;
+    let envelope: EapiEnvelope<Data> = serde_json::from_slice(body).map_err(ClientError::Json)?;
     if envelope.success != 1 {
         let err = if envelope.error.is_empty() {
             "profile request was rejected".to_string()
@@ -646,10 +650,9 @@ pub fn parse_profile_response(body: &[u8]) -> Result<UserProfile, ClientError> {
         };
         return Err(ClientError::EapiRejected(err));
     }
-    let user = envelope
-        .data
-        .user
-        .ok_or_else(|| ClientError::EapiRejected("EAPI profile response is missing user".to_string()))?;
+    let user = envelope.data.user.ok_or_else(|| {
+        ClientError::EapiRejected("EAPI profile response is missing user".to_string())
+    })?;
 
     let today = if !user.downloads_today.is_null() {
         &user.downloads_today
@@ -689,7 +692,10 @@ fn eapi_flag(value: &Value) -> Option<bool> {
     match value {
         Value::Null => None,
         Value::Bool(b) => Some(*b),
-        _ => eapi_scalar_to_string(value).parse::<i64>().ok().map(|n| n != 0),
+        _ => eapi_scalar_to_string(value)
+            .parse::<i64>()
+            .ok()
+            .map(|n| n != 0),
     }
 }
 
@@ -706,8 +712,7 @@ pub fn parse_history_response(
         #[serde(default, deserialize_with = "crate::lenient::or_default")]
         pagination: RawPagination,
     }
-    let envelope: EapiEnvelope<Data> =
-        serde_json::from_slice(body).map_err(ClientError::Json)?;
+    let envelope: EapiEnvelope<Data> = serde_json::from_slice(body).map_err(ClientError::Json)?;
     if envelope.success != 1 {
         let err = if envelope.error.is_empty() {
             "history request was rejected".to_string()
@@ -785,8 +790,7 @@ pub fn parse_book_feed_response(domain: &str, body: &[u8]) -> Result<Vec<Book>, 
         #[serde(default, deserialize_with = "crate::lenient::books")]
         books: Vec<RawBook>,
     }
-    let envelope: EapiEnvelope<Data> =
-        serde_json::from_slice(body).map_err(ClientError::Json)?;
+    let envelope: EapiEnvelope<Data> = serde_json::from_slice(body).map_err(ClientError::Json)?;
     if envelope.success != 1 {
         let err = if envelope.error.is_empty() {
             "book list request was rejected".to_string()
@@ -822,8 +826,7 @@ pub fn parse_saved_books_response(
         #[serde(default, deserialize_with = "crate::lenient::or_default")]
         pagination: RawPagination,
     }
-    let envelope: EapiEnvelope<Data> =
-        serde_json::from_slice(body).map_err(ClientError::Json)?;
+    let envelope: EapiEnvelope<Data> = serde_json::from_slice(body).map_err(ClientError::Json)?;
     if envelope.success != 1 {
         let err = if envelope.error.is_empty() {
             "saved books request was rejected".to_string()
@@ -856,7 +859,11 @@ pub fn parse_saved_books_response(
 pub fn parse_file_link_response(body: &[u8]) -> Result<String, ClientError> {
     #[derive(Deserialize, Default)]
     struct FileLink {
-        #[serde(default, rename = "downloadLink", deserialize_with = "crate::lenient::string")]
+        #[serde(
+            default,
+            rename = "downloadLink",
+            deserialize_with = "crate::lenient::string"
+        )]
         download_link: String,
     }
     #[derive(Deserialize)]
@@ -866,7 +873,11 @@ pub fn parse_file_link_response(body: &[u8]) -> Result<String, ClientError> {
         error: String,
         #[serde(default, deserialize_with = "crate::lenient::or_default")]
         file: FileLink,
-        #[serde(default, rename = "downloadLink", deserialize_with = "crate::lenient::string")]
+        #[serde(
+            default,
+            rename = "downloadLink",
+            deserialize_with = "crate::lenient::string"
+        )]
         download_link: String,
         #[serde(default, deserialize_with = "crate::lenient::string")]
         url: String,
@@ -875,13 +886,22 @@ pub fn parse_file_link_response(body: &[u8]) -> Result<String, ClientError> {
     }
     let data: Data = serde_json::from_slice(body).map_err(ClientError::Json)?;
     if data.success != 1 {
-        let err = if data.error.is_empty() { "file request was rejected".to_string() } else { data.error };
+        let err = if data.error.is_empty() {
+            "file request was rejected".to_string()
+        } else {
+            data.error
+        };
         return Err(ClientError::EapiRejected(err));
     }
-    [data.file.download_link, data.download_link, data.url, data.link]
-        .into_iter()
-        .find(|s| !s.is_empty())
-        .ok_or_else(|| ClientError::DownloadFailed("EAPI returned no file link".to_string()))
+    [
+        data.file.download_link,
+        data.download_link,
+        data.url,
+        data.link,
+    ]
+    .into_iter()
+    .find(|s| !s.is_empty())
+    .ok_or_else(|| ClientError::DownloadFailed("EAPI returned no file link".to_string()))
 }
 
 /// 解析删除下载历史的响应信封（没有额外数据，只看 success/error）。
@@ -1053,7 +1073,9 @@ mod null_tolerance_tests {
     }
 
     fn envelope(book: Value) -> Vec<u8> {
-        json!({ "success": 1, "books": [book], "pagination": { "current": 1, "total_pages": 3 } }).to_string().into_bytes()
+        json!({ "success": 1, "books": [book], "pagination": { "current": 1, "total_pages": 3 } })
+            .to_string()
+            .into_bytes()
     }
 
     /// 所有列表入口：解析必须成功，而且**那一本书必须还在**。
@@ -1061,14 +1083,22 @@ mod null_tolerance_tests {
     /// 字段回退成严格类型时书会被悄悄丢掉，结果仍然是 Ok(空列表)。
     /// `key` 为 `id`/`hash` 时，feed 会（有意地）拒绝缺 hash 的条目，所以只对其余字段检查 feed。
     fn assert_book_survives(body: &[u8], context: &str, key: Option<&str>) {
-        let search = parse_search_response(DOMAIN, body, 1).unwrap_or_else(|e| panic!("search ({context}): {e}"));
+        let search = parse_search_response(DOMAIN, body, 1)
+            .unwrap_or_else(|e| panic!("search ({context}): {e}"));
         assert_eq!(search.books.len(), 1, "search dropped the book ({context})");
-        let history = parse_history_response(DOMAIN, body, 1).unwrap_or_else(|e| panic!("history ({context}): {e}"));
-        assert_eq!(history.items.len(), 1, "history dropped the book ({context})");
-        let saved = parse_saved_books_response(DOMAIN, body, 1).unwrap_or_else(|e| panic!("saved ({context}): {e}"));
+        let history = parse_history_response(DOMAIN, body, 1)
+            .unwrap_or_else(|e| panic!("history ({context}): {e}"));
+        assert_eq!(
+            history.items.len(),
+            1,
+            "history dropped the book ({context})"
+        );
+        let saved = parse_saved_books_response(DOMAIN, body, 1)
+            .unwrap_or_else(|e| panic!("saved ({context}): {e}"));
         assert_eq!(saved.books.len(), 1, "saved dropped the book ({context})");
         if let Some(k) = key.filter(|k| *k != "id" && *k != "hash") {
-            let feed = parse_book_feed_response(DOMAIN, body).unwrap_or_else(|e| panic!("feed ({context}, {k}): {e}"));
+            let feed = parse_book_feed_response(DOMAIN, body)
+                .unwrap_or_else(|e| panic!("feed ({context}, {k}): {e}"));
             assert_eq!(feed.len(), 1, "feed dropped the book ({context})");
         }
     }
@@ -1076,7 +1106,13 @@ mod null_tolerance_tests {
     #[test]
     fn every_known_book_field_is_covered_by_the_fixture() {
         // RawBook 新增字段时，如果忘了更新 full_book()，下面所有“逐字段置 null”的测试就会漏掉它。
-        let keys: Vec<String> = serde_json::to_value(RawBook::default()).unwrap().as_object().unwrap().keys().cloned().collect();
+        let keys: Vec<String> = serde_json::to_value(RawBook::default())
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
         let fixture = full_book();
         for key in keys {
             assert!(fixture.get(&key).is_some(), "full_book() 缺少字段 {key}");
@@ -1086,7 +1122,11 @@ mod null_tolerance_tests {
     #[test]
     fn each_book_field_null_on_its_own_keeps_the_book() {
         for key in full_book().as_object().unwrap().keys() {
-            assert_book_survives(&envelope(book_with(key, Value::Null)), &format!("{key}: null"), Some(key));
+            assert_book_survives(
+                &envelope(book_with(key, Value::Null)),
+                &format!("{key}: null"),
+                Some(key),
+            );
         }
     }
 
@@ -1102,8 +1142,19 @@ mod null_tolerance_tests {
     #[test]
     fn drifted_types_keep_the_book_for_every_field() {
         for key in full_book().as_object().unwrap().keys() {
-            for value in [json!(42), json!(true), json!({"a": 1}), json!([1, "x"]), json!(-1), json!(3.5)] {
-                assert_book_survives(&envelope(book_with(key, value.clone())), &format!("{key}: {value}"), Some(key));
+            for value in [
+                json!(42),
+                json!(true),
+                json!({"a": 1}),
+                json!([1, "x"]),
+                json!(-1),
+                json!(3.5),
+            ] {
+                assert_book_survives(
+                    &envelope(book_with(key, value.clone())),
+                    &format!("{key}: {value}"),
+                    Some(key),
+                );
             }
         }
     }
@@ -1127,9 +1178,19 @@ mod null_tolerance_tests {
             json!({ "success": 1, "pagination": { "current": null, "total_pages": null } }),
         ] {
             let bytes = body.to_string().into_bytes();
-            assert_eq!(parse_search_response(DOMAIN, &bytes, 4).unwrap().books.len(), 0, "{body}");
+            assert_eq!(
+                parse_search_response(DOMAIN, &bytes, 4)
+                    .unwrap()
+                    .books
+                    .len(),
+                0,
+                "{body}"
+            );
             assert!(parse_history_response(DOMAIN, &bytes, 1).is_ok(), "{body}");
-            assert!(parse_saved_books_response(DOMAIN, &bytes, 1).is_ok(), "{body}");
+            assert!(
+                parse_saved_books_response(DOMAIN, &bytes, 1).is_ok(),
+                "{body}"
+            );
         }
     }
 
@@ -1137,12 +1198,18 @@ mod null_tolerance_tests {
     fn missing_current_page_falls_back_to_the_requested_page_even_when_null() {
         let body = json!({ "success": 1, "books": [], "pagination": { "current": null, "total_pages": "7" } }).to_string().into_bytes();
         let result = parse_search_response(DOMAIN, &body, 4).unwrap();
-        assert_eq!((result.page, result.total_pages), (4, 7), "null 页码回退到请求页；字符串数字照样解析");
+        assert_eq!(
+            (result.page, result.total_pages),
+            (4, 7),
+            "null 页码回退到请求页；字符串数字照样解析"
+        );
     }
 
     #[test]
     fn one_garbage_entry_does_not_hide_the_rest_of_the_page() {
-        let body = json!({ "success": 1, "books": [null, 5, "oops", full_book()] }).to_string().into_bytes();
+        let body = json!({ "success": 1, "books": [null, 5, "oops", full_book()] })
+            .to_string()
+            .into_bytes();
         let result = parse_search_response(DOMAIN, &body, 1).unwrap();
         assert_eq!(result.books.len(), 1);
         assert_eq!(result.books[0].name, "Dune");
@@ -1150,12 +1217,16 @@ mod null_tolerance_tests {
 
     #[test]
     fn rejected_requests_report_the_server_reason_even_if_error_is_null() {
-        let body = json!({ "success": 0, "error": null }).to_string().into_bytes();
+        let body = json!({ "success": 0, "error": null })
+            .to_string()
+            .into_bytes();
         match parse_search_response(DOMAIN, &body, 1) {
             Err(ClientError::EapiRejected(m)) => assert_eq!(m, "search was rejected"),
             other => panic!("{other:?}"),
         }
-        let body = json!({ "success": 0, "error": "Too many requests" }).to_string().into_bytes();
+        let body = json!({ "success": 0, "error": "Too many requests" })
+            .to_string()
+            .into_bytes();
         match parse_history_response(DOMAIN, &body, 1) {
             Err(ClientError::EapiRejected(m)) => assert_eq!(m, "Too many requests"),
             other => panic!("{other:?}"),
@@ -1164,12 +1235,23 @@ mod null_tolerance_tests {
 
     #[test]
     fn single_book_response_tolerates_null_book_and_fields() {
-        let body = json!({ "success": 1, "book": null }).to_string().into_bytes();
+        let body = json!({ "success": 1, "book": null })
+            .to_string()
+            .into_bytes();
         let book = parse_book_response(DOMAIN, &body, "9", "fh").unwrap();
-        assert_eq!(book.composite_id(), "9:fh", "整本书为 null：回退到请求时的 id:hash");
+        assert_eq!(
+            book.composite_id(),
+            "9:fh",
+            "整本书为 null：回退到请求时的 id:hash"
+        );
         for key in full_book().as_object().unwrap().keys() {
-            let body = json!({ "success": 1, "book": book_with(key, Value::Null) }).to_string().into_bytes();
-            assert!(parse_book_response(DOMAIN, &body, "9", "fh").is_ok(), "book.{key}: null");
+            let body = json!({ "success": 1, "book": book_with(key, Value::Null) })
+                .to_string()
+                .into_bytes();
+            assert!(
+                parse_book_response(DOMAIN, &body, "9", "fh").is_ok(),
+                "book.{key}: null"
+            );
         }
     }
 
@@ -1182,43 +1264,73 @@ mod null_tolerance_tests {
         }}).to_string().into_bytes();
         let profile = parse_profile_response(&body).unwrap();
         assert!(profile.name.is_empty() && profile.personal_domains.is_empty());
-        assert!(!profile.quota_known, "额度字段全是 null：不能显示成“已用完”");
+        assert!(
+            !profile.quota_known,
+            "额度字段全是 null：不能显示成“已用完”"
+        );
     }
 
     #[test]
     fn profile_domains_list_skips_null_entries() {
         let body = json!({ "success": 1, "user": { "personalDomains": ["a.example", null, "", "b.example"] } }).to_string().into_bytes();
-        assert_eq!(parse_profile_response(&body).unwrap().personal_domains, vec!["a.example", "b.example"]);
+        assert_eq!(
+            parse_profile_response(&body).unwrap().personal_domains,
+            vec!["a.example", "b.example"]
+        );
     }
 
     #[test]
     fn login_falls_back_to_the_second_key_name_when_the_first_is_null() {
         let body = json!({ "success": 1, "user": { "id": 5, "remix_userkey": null, "remix_user_key": "k" } }).to_string().into_bytes();
-        assert_eq!(parse_login_response(&body).unwrap(), ("5".to_string(), "k".to_string()));
+        assert_eq!(
+            parse_login_response(&body).unwrap(),
+            ("5".to_string(), "k".to_string())
+        );
         // user 整个是 null：是“缺少凭据”，而不是 JSON 类型错误。
-        let body = json!({ "success": 1, "user": null }).to_string().into_bytes();
-        assert!(matches!(parse_login_response(&body), Err(ClientError::LoginFailed(m)) if m.contains("remix credentials")));
+        let body = json!({ "success": 1, "user": null })
+            .to_string()
+            .into_bytes();
+        assert!(
+            matches!(parse_login_response(&body), Err(ClientError::LoginFailed(m)) if m.contains("remix credentials"))
+        );
     }
 
     #[test]
     fn file_link_picks_the_first_non_null_non_empty_candidate() {
         let cases = [
-            (json!({ "success": 1, "file": null, "downloadLink": null, "url": null, "link": "/dl/x" }), "/dl/x"),
-            (json!({ "success": 1, "file": { "downloadLink": null }, "url": "https://cdn.example/x" }), "https://cdn.example/x"),
-            (json!({ "success": 1, "file": { "downloadLink": "https://cdn.example/f" }, "url": "https://cdn.example/u" }), "https://cdn.example/f"),
+            (
+                json!({ "success": 1, "file": null, "downloadLink": null, "url": null, "link": "/dl/x" }),
+                "/dl/x",
+            ),
+            (
+                json!({ "success": 1, "file": { "downloadLink": null }, "url": "https://cdn.example/x" }),
+                "https://cdn.example/x",
+            ),
+            (
+                json!({ "success": 1, "file": { "downloadLink": "https://cdn.example/f" }, "url": "https://cdn.example/u" }),
+                "https://cdn.example/f",
+            ),
             (json!({ "success": 1, "downloadLink": "", "url": "u" }), "u"),
         ];
         for (body, want) in cases {
-            assert_eq!(parse_file_link_response(body.to_string().as_bytes()).unwrap(), want, "{body}");
+            assert_eq!(
+                parse_file_link_response(body.to_string().as_bytes()).unwrap(),
+                want,
+                "{body}"
+            );
         }
     }
 
     #[test]
     fn file_link_reports_a_clear_error_when_nothing_usable_is_returned() {
         let body = json!({ "success": 1, "file": null, "url": null }).to_string();
-        assert!(matches!(parse_file_link_response(body.as_bytes()), Err(ClientError::DownloadFailed(m)) if m.contains("no file link")));
+        assert!(
+            matches!(parse_file_link_response(body.as_bytes()), Err(ClientError::DownloadFailed(m)) if m.contains("no file link"))
+        );
         let body = json!({ "success": 0, "error": null }).to_string();
-        assert!(matches!(parse_file_link_response(body.as_bytes()), Err(ClientError::EapiRejected(m)) if m == "file request was rejected"));
+        assert!(
+            matches!(parse_file_link_response(body.as_bytes()), Err(ClientError::EapiRejected(m)) if m == "file request was rejected")
+        );
     }
 
     #[test]
@@ -1228,7 +1340,15 @@ mod null_tolerance_tests {
             #[serde(default, deserialize_with = "crate::lenient::uint")]
             n: u32,
         }
-        for (json, want) in [(r#"{"n": null}"#, 0), (r#"{"n": "12"}"#, 12), (r#"{"n": 12.9}"#, 12), (r#"{"n": -3}"#, 0), (r#"{"n": 99999999999}"#, u32::MAX), (r#"{"n": "x"}"#, 0), (r#"{}"#, 0)] {
+        for (json, want) in [
+            (r#"{"n": null}"#, 0),
+            (r#"{"n": "12"}"#, 12),
+            (r#"{"n": 12.9}"#, 12),
+            (r#"{"n": -3}"#, 0),
+            (r#"{"n": 99999999999}"#, u32::MAX),
+            (r#"{"n": "x"}"#, 0),
+            (r#"{}"#, 0),
+        ] {
             assert_eq!(serde_json::from_str::<T>(json).unwrap().n, want, "{json}");
         }
     }

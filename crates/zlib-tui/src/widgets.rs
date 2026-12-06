@@ -4,12 +4,12 @@
 //! 静止时用 Surface 背景，聚焦时用 Accent 背景——靠填充色表示焦点，不加 `>` 前缀；
 //! 聚焦的危险操作用 Error 色填充。
 
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
-use ratatui::Frame;
 
 use crate::text;
 use crate::theme::{Rgb, Theme};
@@ -225,8 +225,8 @@ pub fn put_right(buf: &mut Buffer, area: Rect, y: u16, content: &str, style: Sty
 
 #[cfg(test)]
 pub mod testing {
-    use ratatui::backend::TestBackend;
     use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
 
     /// 渲染并取出整屏文本，每行右侧空白去掉——页面测试用来断言“屏幕上能看到什么”。
     pub fn draw(
@@ -259,7 +259,7 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
 
     fn th() -> Theme {
         named_theme(DEFAULT_THEME).unwrap()

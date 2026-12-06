@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::atomic::{write_file_atomic, AtomicWriteError};
+use crate::atomic::{AtomicWriteError, write_file_atomic};
 
 #[derive(Error, Debug)]
 pub enum ConfigError {
@@ -60,7 +60,10 @@ fn config_dir() -> Result<PathBuf, ConfigError> {
 /// 把 `legacy` 里存在、而 `dir` 里**不存在**的会话/配置文件复制到 `dir`。
 /// 只复制、不删除旧文件（出了问题用户还能找回）；绝不覆盖 `dir` 里已有的文件
 /// ——否则一次迁移就可能把用户新登录的会话换回旧的。返回实际复制的文件名。
-pub(crate) fn migrate_legacy_files(legacy: &Path, dir: &Path) -> Result<Vec<&'static str>, ConfigError> {
+pub(crate) fn migrate_legacy_files(
+    legacy: &Path,
+    dir: &Path,
+) -> Result<Vec<&'static str>, ConfigError> {
     if legacy == dir {
         return Ok(Vec::new());
     }
@@ -196,12 +199,19 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (legacy, dir) = (root.path().join("legacy"), root.path().join("new"));
         std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("session.json"), br#"{"cookies":{"remix_userid":"1"},"domain":"https://z-lib.gd"}"#).unwrap();
+        std::fs::write(
+            legacy.join("session.json"),
+            br#"{"cookies":{"remix_userid":"1"},"domain":"https://z-lib.gd"}"#,
+        )
+        .unwrap();
         std::fs::write(legacy.join("config.json"), br#"{"theme":"nord"}"#).unwrap();
 
         let copied = migrate_legacy_files(&legacy, &dir).unwrap();
         assert_eq!(copied, vec!["session.json", "config.json"]);
-        assert_eq!(std::fs::read(dir.join("config.json")).unwrap(), br#"{"theme":"nord"}"#);
+        assert_eq!(
+            std::fs::read(dir.join("config.json")).unwrap(),
+            br#"{"theme":"nord"}"#
+        );
         assert!(legacy.join("session.json").exists(), "只复制，不删除旧文件");
     }
 
@@ -216,19 +226,33 @@ mod tests {
         std::fs::write(legacy.join("config.json"), b"legacy-config").unwrap();
 
         let copied = migrate_legacy_files(&legacy, &dir).unwrap();
-        assert_eq!(copied, vec!["config.json"], "已有的 session.json 不能被旧文件覆盖");
-        assert_eq!(std::fs::read(dir.join("session.json")).unwrap(), b"NEW-LOGIN");
+        assert_eq!(
+            copied,
+            vec!["config.json"],
+            "已有的 session.json 不能被旧文件覆盖"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("session.json")).unwrap(),
+            b"NEW-LOGIN"
+        );
     }
 
     #[test]
     fn migration_is_a_noop_without_a_legacy_dir_or_when_both_are_the_same() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("new");
-        assert!(migrate_legacy_files(&root.path().join("does-not-exist"), &dir).unwrap().is_empty());
+        assert!(
+            migrate_legacy_files(&root.path().join("does-not-exist"), &dir)
+                .unwrap()
+                .is_empty()
+        );
         assert!(!dir.exists(), "没有旧文件时不应凭空创建目录");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("session.json"), b"x").unwrap();
-        assert!(migrate_legacy_files(&dir, &dir).unwrap().is_empty(), "旧位置与新位置相同（Linux 默认）：什么都不做");
+        assert!(
+            migrate_legacy_files(&dir, &dir).unwrap().is_empty(),
+            "旧位置与新位置相同（Linux 默认）：什么都不做"
+        );
     }
 
     #[test]
@@ -251,9 +275,17 @@ mod tests {
         std::fs::create_dir_all(&legacy).unwrap();
         std::fs::write(legacy.join("session.json"), b"{}").unwrap();
         // 旧文件故意设成宽松权限：迁移后的副本不能继承它（会话里是登录凭据）。
-        std::fs::set_permissions(legacy.join("session.json"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::set_permissions(
+            legacy.join("session.json"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
         migrate_legacy_files(&legacy, &dir).unwrap();
-        let mode = std::fs::metadata(dir.join("session.json")).unwrap().permissions().mode() & 0o777;
+        let mode = std::fs::metadata(dir.join("session.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
         assert_eq!(mode, 0o600);
     }
 

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::client::{clean_text, Client};
+use crate::client::{Client, clean_text};
 use crate::errors::{Result, WeReadError};
 
 /// 可能携带昵称的应答字段，按优先级排列。`"user.name"` 是一个嵌套对象
@@ -26,8 +26,9 @@ impl Client {
             return Err(WeReadError::NotLoggedIn);
         }
         let query = [("userVid", vid)];
-        let raw: BTreeMap<String, serde_json::Value> =
-            self.call_json(reqwest::Method::GET, "/user", &query, None).await?;
+        let raw: BTreeMap<String, serde_json::Value> = self
+            .call_json(reqwest::Method::GET, "/user", &query, None)
+            .await?;
 
         let fields = flatten_fields(&raw);
         let mut keys: Vec<String> = fields.keys().cloned().collect();
@@ -62,7 +63,9 @@ fn clean_name_text(s: &str) -> String {
 
 /// 把顶层字段，以及顶层对象字段的子字段（写成 `"parent.child"`），映射
 /// 到它们的原始值。
-fn flatten_fields(raw: &BTreeMap<String, serde_json::Value>) -> BTreeMap<String, serde_json::Value> {
+fn flatten_fields(
+    raw: &BTreeMap<String, serde_json::Value>,
+) -> BTreeMap<String, serde_json::Value> {
     let mut out = BTreeMap::new();
     for (name, value) in raw {
         let name = clean_text(name);
@@ -84,7 +87,10 @@ mod tests {
     fn flatten_fields_adds_one_level_of_nesting() {
         let mut raw = BTreeMap::new();
         raw.insert("name".to_string(), serde_json::json!("Alice"));
-        raw.insert("user".to_string(), serde_json::json!({"name": "Bob", "id": 1}));
+        raw.insert(
+            "user".to_string(),
+            serde_json::json!({"name": "Bob", "id": 1}),
+        );
         let flat = flatten_fields(&raw);
         assert_eq!(flat.get("name").unwrap(), &serde_json::json!("Alice"));
         assert_eq!(flat.get("user.name").unwrap(), &serde_json::json!("Bob"));

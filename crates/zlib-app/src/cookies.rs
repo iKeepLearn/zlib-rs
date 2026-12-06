@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use url::Url;
-use zlib_config::{save_session, Session};
+use zlib_config::{Session, save_session};
 use zlib_core::parse_allowed_domain;
 
 use crate::errors::{AppError, Result};

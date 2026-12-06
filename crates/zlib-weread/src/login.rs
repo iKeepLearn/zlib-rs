@@ -5,8 +5,8 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::device::{
-    login_signature, new_device_id, new_install_id, random_int, DEVICE_NAME, DEVICE_TYPE,
-    QR_NONCE, USER_AGENT, WECHAT_APP_ID, WECHAT_SCOPE,
+    DEVICE_NAME, DEVICE_TYPE, QR_NONCE, USER_AGENT, WECHAT_APP_ID, WECHAT_SCOPE, login_signature,
+    new_device_id, new_install_id, random_int,
 };
 use crate::errors::{Result, WeReadError};
 
@@ -31,7 +31,6 @@ pub struct QrCode {
     pub url: String,
 }
 
-
 #[derive(Debug, Deserialize)]
 struct TicketResponse {
     signature: String,
@@ -44,7 +43,9 @@ struct TicketResponse {
 pub async fn ping(http: &reqwest::Client, api_base: &str) -> Result<()> {
     let ticket = fetch_ticket(http, api_base).await?;
     if ticket.signature.is_empty() {
-        return Err(WeReadError::Other("WeRead answered without a login ticket".to_string()));
+        return Err(WeReadError::Other(
+            "WeRead answered without a login ticket".to_string(),
+        ));
     }
     Ok(())
 }
@@ -62,24 +63,41 @@ async fn fetch_ticket(http: &reqwest::Client, api_base: &str) -> Result<TicketRe
     let status = resp.status();
     let bytes = resp.bytes().await?;
     if !status.is_success() {
-        return Err(WeReadError::from_api_response("/wxticket", status.as_u16(), 0, None));
+        return Err(WeReadError::from_api_response(
+            "/wxticket",
+            status.as_u16(),
+            0,
+            None,
+        ));
     }
     serde_json::from_slice(&bytes).map_err(|e| WeReadError::InvalidJson(e.to_string()))
 }
 
 /// 为墨水屏 App 发起一次微信 QR 登录。
-pub async fn request_qr_code(http: &reqwest::Client, api_base: &str, open_base: &str) -> Result<QrCode> {
+pub async fn request_qr_code(
+    http: &reqwest::Client,
+    api_base: &str,
+    open_base: &str,
+) -> Result<QrCode> {
     let ticket = fetch_ticket(http, api_base).await?;
     let Some(time_stamp) = ticket.time_stamp else {
-        return Err(WeReadError::Other("WeRead QR ticket response is incomplete".to_string()));
+        return Err(WeReadError::Other(
+            "WeRead QR ticket response is incomplete".to_string(),
+        ));
     };
     if ticket.signature.is_empty() {
-        return Err(WeReadError::Other("WeRead QR ticket response is incomplete".to_string()));
+        return Err(WeReadError::Other(
+            "WeRead QR ticket response is incomplete".to_string(),
+        ));
     }
     let time_stamp_str = match &time_stamp {
         serde_json::Value::String(s) => s.clone(),
         serde_json::Value::Number(n) => n.to_string(),
-        _ => return Err(WeReadError::Other("WeRead QR ticket response is incomplete".to_string())),
+        _ => {
+            return Err(WeReadError::Other(
+                "WeRead QR ticket response is incomplete".to_string(),
+            ));
+        }
     };
 
     let url = reqwest::Url::parse_with_params(
@@ -112,7 +130,10 @@ pub async fn request_qr_code(http: &reqwest::Client, api_base: &str, open_base: 
     let qr: QrResponse =
         serde_json::from_slice(&bytes).map_err(|e| WeReadError::InvalidJson(e.to_string()))?;
     if qr.errcode != 0 || qr.uuid.is_empty() {
-        return Err(WeReadError::Other(format!("WeChat QR request failed (errcode {})", qr.errcode)));
+        return Err(WeReadError::Other(format!(
+            "WeChat QR request failed (errcode {})",
+            qr.errcode
+        )));
     }
     Ok(QrCode {
         url: format!("{open_base}/connect/confirm?uuid={}", urlencode(&qr.uuid)),
@@ -128,7 +149,10 @@ fn urlencode(s: &str) -> String {
             } else {
                 let mut buf = [0u8; 4];
                 let bytes = c.encode_utf8(&mut buf).as_bytes();
-                bytes.iter().map(|b| format!("%{b:02X}")).collect::<String>()
+                bytes
+                    .iter()
+                    .map(|b| format!("%{b:02X}"))
+                    .collect::<String>()
             }
         })
         .collect()
@@ -162,7 +186,9 @@ pub async fn wait_for_confirmation(
         match state {
             s if s == QR_CONFIRMED => {
                 if code.is_empty() {
-                    return Err(WeReadError::Other("WeChat confirmed the login without a code".to_string()));
+                    return Err(WeReadError::Other(
+                        "WeChat confirmed the login without a code".to_string(),
+                    ));
                 }
                 return Ok(code);
             }
@@ -177,7 +203,11 @@ pub async fn wait_for_confirmation(
             }
             s if s == QR_EXPIRED => return Err(WeReadError::QrExpired),
             s if s == QR_DECLINED => return Err(WeReadError::QrDeclined),
-            other => return Err(WeReadError::Other(format!("WeChat QR poll returned unknown state {other}"))),
+            other => {
+                return Err(WeReadError::Other(format!(
+                    "WeChat QR poll returned unknown state {other}"
+                )));
+            }
         }
         last = state;
     }
@@ -185,7 +215,12 @@ pub async fn wait_for_confirmation(
 
 /// 发起一次长轮询请求。如果整体等待还没超时，而这一次请求本身超时，
 /// 视为"仍在等待"。
-async fn poll_once(http: &reqwest::Client, long_base: &str, uuid: &str, last: i64) -> Result<(i64, String)> {
+async fn poll_once(
+    http: &reqwest::Client,
+    long_base: &str,
+    uuid: &str,
+    last: i64,
+) -> Result<(i64, String)> {
     let mut url = reqwest::Url::parse_with_params(
         &format!("{long_base}/connect/l/qrconnect"),
         &[("f", "json"), ("uuid", uuid)],
@@ -199,8 +234,8 @@ async fn poll_once(http: &reqwest::Client, long_base: &str, uuid: &str, last: i6
     match tokio::time::timeout(POLL_TIMEOUT, request).await {
         Ok(Ok(resp)) => {
             let bytes = resp.bytes().await?;
-            let result: PollResponse =
-                serde_json::from_slice(&bytes).map_err(|e| WeReadError::InvalidJson(e.to_string()))?;
+            let result: PollResponse = serde_json::from_slice(&bytes)
+                .map_err(|e| WeReadError::InvalidJson(e.to_string()))?;
             Ok((result.wx_errcode, result.wx_code))
         }
         Ok(Err(e)) => Err(WeReadError::from(e)),
@@ -235,7 +270,9 @@ pub async fn exchange(
     code: &str,
     existing_device_id: Option<&str>,
 ) -> Result<crate::Credentials> {
-    let device_id = existing_device_id.map(|s| s.to_string()).unwrap_or_else(new_device_id);
+    let device_id = existing_device_id
+        .map(|s| s.to_string())
+        .unwrap_or_else(new_device_id);
     let timestamp = chrono_now_millis();
     let random = random_int(1000);
     let body = serde_json::json!({
@@ -270,7 +307,9 @@ pub async fn exchange(
         name: String::new(),
     };
     if !creds.is_valid() {
-        return Err(WeReadError::Other("WeRead login returned incomplete credentials".to_string()));
+        return Err(WeReadError::Other(
+            "WeRead login returned incomplete credentials".to_string(),
+        ));
     }
     Ok(creds)
 }

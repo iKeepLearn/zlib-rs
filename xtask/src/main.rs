@@ -29,7 +29,17 @@ fn run_check() -> ExitCode {
     // 对应 scripts/check.sh 的流水线：fmt -> clippy -> test -> audit。
     let steps: &[(&str, &[&str])] = &[
         ("cargo fmt --check", &["fmt", "--", "--check"]),
-        ("cargo clippy", &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]),
+        (
+            "cargo clippy",
+            &[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ),
         ("cargo test", &["test", "--workspace"]),
         // cargo-deny 对应 Go 版本的 govulncheck + 许可证/重复依赖检查，需要
         // `cargo install cargo-deny` 并在仓库根放置 deny.toml。

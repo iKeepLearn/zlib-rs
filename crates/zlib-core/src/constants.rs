@@ -19,8 +19,17 @@ pub enum Extension {
 
 impl Extension {
     pub const ALL: [Extension; 11] = [
-        Extension::Txt, Extension::Pdf, Extension::Fb2, Extension::Epub, Extension::Lit, Extension::Mobi,
-        Extension::Rtf, Extension::Djv, Extension::Djvu, Extension::Azw, Extension::Azw3,
+        Extension::Txt,
+        Extension::Pdf,
+        Extension::Fb2,
+        Extension::Epub,
+        Extension::Lit,
+        Extension::Mobi,
+        Extension::Rtf,
+        Extension::Djv,
+        Extension::Djvu,
+        Extension::Azw,
+        Extension::Azw3,
     ];
 
     /// 解析用户输入的格式：不区分大小写，允许前导点（`.epub`）。
@@ -69,8 +78,16 @@ pub enum OrderOption {
 
 impl OrderOption {
     pub const ALL: [OrderOption; 10] = [
-        OrderOption::BestMatch, OrderOption::Popular, OrderOption::Newest, OrderOption::Recent, OrderOption::Date,
-        OrderOption::Year, OrderOption::TitleAZ, OrderOption::TitleZA, OrderOption::FileSizeDesc, OrderOption::FileSizeAsc,
+        OrderOption::BestMatch,
+        OrderOption::Popular,
+        OrderOption::Newest,
+        OrderOption::Recent,
+        OrderOption::Date,
+        OrderOption::Year,
+        OrderOption::TitleAZ,
+        OrderOption::TitleZA,
+        OrderOption::FileSizeDesc,
+        OrderOption::FileSizeAsc,
     ];
 
     /// 解析用户输入的排序：接受 API 取值（`bestmatch`、`titleA`、`filesizeA`…，不区分大小写，
@@ -82,7 +99,9 @@ impl OrderOption {
             "recent" => return Some(OrderOption::Recent),
             _ => {}
         }
-        Self::ALL.into_iter().find(|o| o.as_query_str().to_ascii_lowercase() == wanted)
+        Self::ALL
+            .into_iter()
+            .find(|o| o.as_query_str().to_ascii_lowercase() == wanted)
     }
 
     pub fn as_query_str(&self) -> &'static str {
@@ -122,9 +141,21 @@ pub enum Language {
 
 impl Language {
     pub const ALL: [Language; 15] = [
-        Language::English, Language::Chinese, Language::Russian, Language::French, Language::German,
-        Language::Spanish, Language::Japanese, Language::Korean, Language::Italian, Language::Portuguese,
-        Language::Arabic, Language::Dutch, Language::Polish, Language::Turkish, Language::Hindi,
+        Language::English,
+        Language::Chinese,
+        Language::Russian,
+        Language::French,
+        Language::German,
+        Language::Spanish,
+        Language::Japanese,
+        Language::Korean,
+        Language::Italian,
+        Language::Portuguese,
+        Language::Arabic,
+        Language::Dutch,
+        Language::Polish,
+        Language::Turkish,
+        Language::Hindi,
     ];
 
     /// 解析用户输入的语言名：不区分大小写（`English`、`chinese`）。
@@ -234,8 +265,14 @@ mod tests {
         assert_eq!(OrderOption::parse("title"), Some(OrderOption::TitleZA));
         assert_eq!(OrderOption::parse("titleA"), Some(OrderOption::TitleAZ));
         assert_eq!(OrderOption::parse("TITLEA"), Some(OrderOption::TitleAZ));
-        assert_eq!(OrderOption::parse("filesize"), Some(OrderOption::FileSizeDesc));
-        assert_eq!(OrderOption::parse("filesizeA"), Some(OrderOption::FileSizeAsc));
+        assert_eq!(
+            OrderOption::parse("filesize"),
+            Some(OrderOption::FileSizeDesc)
+        );
+        assert_eq!(
+            OrderOption::parse("filesizeA"),
+            Some(OrderOption::FileSizeAsc)
+        );
     }
 
     #[test]
@@ -253,22 +290,55 @@ mod tests {
 
     #[test]
     fn year_range_follows_the_go_rules() {
-        let opts = |from, to| SearchOptions { from_year: from, to_year: to, ..Default::default() };
+        let opts = |from, to| SearchOptions {
+            from_year: from,
+            to_year: to,
+            ..Default::default()
+        };
         assert!(opts(None, None).validate().is_ok());
         assert!(opts(Some(1000), Some(9999)).validate().is_ok());
         assert!(opts(Some(2000), None).validate().is_ok());
-        assert!(opts(Some(2000), Some(2000)).validate().is_ok(), "起止相同是合法的");
-        for bad in [opts(Some(999), None), opts(None, Some(10000)), opts(Some(0), None), opts(Some(2010), Some(2000))] {
+        assert!(
+            opts(Some(2000), Some(2000)).validate().is_ok(),
+            "起止相同是合法的"
+        );
+        for bad in [
+            opts(Some(999), None),
+            opts(None, Some(10000)),
+            opts(Some(0), None),
+            opts(Some(2010), Some(2000)),
+        ] {
             let err = bad.validate().unwrap_err();
-            assert!(err.contains("1000") && err.contains("9999") && err.contains("earliest year first"), "{err}");
+            assert!(
+                err.contains("1000") && err.contains("9999") && err.contains("earliest year first"),
+                "{err}"
+            );
         }
     }
 
     #[test]
     fn empty_options_are_detected_so_no_filter_params_are_sent() {
         assert!(SearchOptions::default().is_empty());
-        assert!(!SearchOptions { exact: true, ..Default::default() }.is_empty());
-        assert!(!SearchOptions { languages: vec![Language::French], ..Default::default() }.is_empty());
-        assert!(!SearchOptions { order: Some(OrderOption::Year), ..Default::default() }.is_empty());
+        assert!(
+            !SearchOptions {
+                exact: true,
+                ..Default::default()
+            }
+            .is_empty()
+        );
+        assert!(
+            !SearchOptions {
+                languages: vec![Language::French],
+                ..Default::default()
+            }
+            .is_empty()
+        );
+        assert!(
+            !SearchOptions {
+                order: Some(OrderOption::Year),
+                ..Default::default()
+            }
+            .is_empty()
+        );
     }
 }

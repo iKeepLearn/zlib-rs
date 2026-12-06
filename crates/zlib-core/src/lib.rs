@@ -14,14 +14,16 @@ pub(crate) mod lenient;
 pub mod model;
 pub mod probe;
 
-pub use client::{Client, ClientBuilder, DownloadResult, DEFAULT_DOWNLOAD_RETRIES};
+pub use client::{Client, ClientBuilder, DEFAULT_DOWNLOAD_RETRIES, DownloadResult};
 pub use constants::{Extension, Language, OrderOption, SearchOptions};
-pub use domain_policy::{parse_allowed_domain, parse_mirror_origin, set_user_mirrors, AllowedDomain};
+pub use domain_policy::{
+    AllowedDomain, parse_allowed_domain, parse_mirror_origin, set_user_mirrors,
+};
 pub use errors::{ClientError, Result};
 pub use model::{
     Book, DownloadHistoryItem, DownloadHistoryResult, DownloadLimit, SearchResult, UserProfile,
 };
-pub use probe::{known_domains, probe_domain, DomainCheck, DomainStatus, ProbeOptions};
+pub use probe::{DomainCheck, DomainStatus, ProbeOptions, known_domains, probe_domain};
 
 /// 版本号，供 `--version` 与 User-Agent 诊断使用。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

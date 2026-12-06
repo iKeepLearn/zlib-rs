@@ -5,10 +5,10 @@
 //! （`/th` 会选中 `/theme`）；带空格表示已有参数（`/search dune`），原样执行。
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 
 use crate::input::TextInput;
 use crate::keys;
@@ -311,7 +311,7 @@ impl Palette {
 mod tests {
     use super::*;
     use crate::keys::{ctrl, key};
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
 

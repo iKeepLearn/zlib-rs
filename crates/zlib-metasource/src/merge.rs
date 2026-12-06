@@ -55,7 +55,9 @@ struct UnionFind {
 
 impl UnionFind {
     fn new(n: usize) -> Self {
-        Self { parent: (0..n).collect() }
+        Self {
+            parent: (0..n).collect(),
+        }
     }
 
     fn find(&mut self, i: usize) -> usize {
@@ -227,7 +229,10 @@ fn cannot_join(candidates: &[Candidate], roots: &[usize], ra: usize, rb: usize) 
             shared = true;
         }
     }
-    !shared && edition_level(candidates, roots, ra) && edition_level(candidates, roots, rb) && (!a.is_empty() || !b.is_empty())
+    !shared
+        && edition_level(candidates, roots, ra)
+        && edition_level(candidates, roots, rb)
+        && (!a.is_empty() || !b.is_empty())
 }
 
 /// 把 `c` 与查询 `q` 关联起来评分。共享 ISBN 且标题吻合是唯一能打满分
@@ -239,7 +244,11 @@ pub fn score_candidate(q: &Query, c: &Candidate) -> (Match, f64) {
     if let Some(isbn) = c.isbn() {
         if q.isbns.iter().any(|v| v == isbn) {
             let unconfirmed = q.unconfirmed.iter().any(|v| v == isbn);
-            let need = if unconfirmed { HINT_TITLE_SIMILARITY } else { MIN_TITLE_SIMILARITY };
+            let need = if unconfirmed {
+                HINT_TITLE_SIMILARITY
+            } else {
+                MIN_TITLE_SIMILARITY
+            };
             if !q.title.is_empty() && title_similarity(&q.title, &c.title) < need {
                 return (Match::Isbn, 0.5);
             }
@@ -271,7 +280,10 @@ fn edition_bonus(q: &Query, c: &Candidate) -> f64 {
     let mut bonus = 0.0;
     let p: String = fold_text(&q.publisher).into_iter().collect();
     let cp: String = fold_text(&c.publisher).into_iter().collect();
-    if p.chars().count() >= 2 && cp.chars().count() >= 2 && (p == cp || p.contains(&cp) || cp.contains(&p)) {
+    if p.chars().count() >= 2
+        && cp.chars().count() >= 2
+        && (p == cp || p.contains(&cp) || cp.contains(&p))
+    {
         bonus += 0.04;
     }
     if q.year.len() == 4 && c.published.starts_with(&q.year) {
@@ -304,12 +316,20 @@ fn compare_candidates(q: &Query, a: &Candidate, b: &Candidate) -> std::cmp::Orde
     let a_isbn = a.r#match == Match::Isbn;
     let b_isbn = b.r#match == Match::Isbn;
     if a_isbn != b_isbn {
-        return if a_isbn { Ordering::Less } else { Ordering::Greater };
+        return if a_isbn {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        };
     }
     b.score
         .partial_cmp(&a.score)
         .unwrap_or(Ordering::Equal)
-        .then_with(|| edition_bonus(q, b).partial_cmp(&edition_bonus(q, a)).unwrap_or(Ordering::Equal))
+        .then_with(|| {
+            edition_bonus(q, b)
+                .partial_cmp(&edition_bonus(q, a))
+                .unwrap_or(Ordering::Equal)
+        })
         .then_with(|| b.sources.len().cmp(&a.sources.len()))
         .then_with(|| completeness(b).cmp(&completeness(a)))
         .then_with(|| a.title.cmp(&b.title))
@@ -488,7 +508,9 @@ fn pick_best_date(pool: &[Candidate]) -> String {
             }
         },
     );
-    let Some(mut best) = best_year else { return String::new() };
+    let Some(mut best) = best_year else {
+        return String::new();
+    };
     let year = best.chars().take(4).collect::<String>();
     for d in &dates {
         if d.starts_with(&year) && (d.len() > best.len() || (d.len() == best.len() && *d < best)) {
@@ -543,7 +565,10 @@ fn merge_identifiers(q: &Query, pool: &[Candidate]) -> Vec<crate::source::Identi
     let mut out = Vec::new();
     let mut seen_schemes: Vec<String> = Vec::new();
     if let Some(best) = candidates.first() {
-        out.push(Identifier { scheme: "isbn".to_string(), value: best.clone() });
+        out.push(Identifier {
+            scheme: "isbn".to_string(),
+            value: best.clone(),
+        });
         seen_schemes.push("isbn".to_string());
     }
     for c in pool {
@@ -569,7 +594,10 @@ mod tests {
             ..Default::default()
         };
         if let Some(isbn) = isbn {
-            c.identifiers.push(Identifier { scheme: "isbn".to_string(), value: isbn.to_string() });
+            c.identifiers.push(Identifier {
+                scheme: "isbn".to_string(),
+                value: isbn.to_string(),
+            });
             c.edition_level = true;
         }
         c
@@ -577,10 +605,18 @@ mod tests {
 
     #[test]
     fn candidates_sharing_isbn_are_merged_into_one() {
-        let q = Query { title: "Dune".to_string(), isbns: vec!["9780441013593".to_string()], ..Default::default() };
+        let q = Query {
+            title: "Dune".to_string(),
+            isbns: vec!["9780441013593".to_string()],
+            ..Default::default()
+        };
         let candidates = vec![
             candidate("Dune", Some("9780441013593"), &["Open Library"]),
-            candidate("Dune (Mass Market)", Some("9780441013593"), &["Google Books"]),
+            candidate(
+                "Dune (Mass Market)",
+                Some("9780441013593"),
+                &["Google Books"],
+            ),
         ];
         let merged = rank_and_merge(&q, candidates, DEFAULT_MIN_SCORE, DEFAULT_MAX_RESULTS);
         assert_eq!(merged.len(), 1);
@@ -590,7 +626,10 @@ mod tests {
 
     #[test]
     fn candidates_with_different_isbns_are_not_merged() {
-        let q = Query { title: "Dune".to_string(), ..Default::default() };
+        let q = Query {
+            title: "Dune".to_string(),
+            ..Default::default()
+        };
         let candidates = vec![
             candidate("Dune", Some("9780441013593"), &["A"]),
             candidate("Dune", Some("9780593099322"), &["B"]),
@@ -601,15 +640,25 @@ mod tests {
 
     #[test]
     fn low_similarity_title_only_match_is_dropped_below_min_score() {
-        let q = Query { title: "Dune".to_string(), ..Default::default() };
+        let q = Query {
+            title: "Dune".to_string(),
+            ..Default::default()
+        };
         let candidates = vec![candidate("Totally Unrelated Book Title", None, &["A"])];
         let merged = rank_and_merge(&q, candidates, DEFAULT_MIN_SCORE, DEFAULT_MAX_RESULTS);
-        assert!(merged.is_empty(), "a poor title match below min_score should be dropped");
+        assert!(
+            merged.is_empty(),
+            "a poor title match below min_score should be dropped"
+        );
     }
 
     #[test]
     fn isbn_match_with_disagreeing_title_scores_half() {
-        let q = Query { title: "Dune".to_string(), isbns: vec!["9780441013593".to_string()], ..Default::default() };
+        let q = Query {
+            title: "Dune".to_string(),
+            isbns: vec!["9780441013593".to_string()],
+            ..Default::default()
+        };
         let c = candidate("Completely Different Book", Some("9780441013593"), &["A"]);
         let (m, score) = score_candidate(&q, &c);
         assert_eq!(m, Match::Isbn);
@@ -618,7 +667,10 @@ mod tests {
 
     #[test]
     fn result_limit_truncates_output() {
-        let q = Query { title: "Dune".to_string(), ..Default::default() };
+        let q = Query {
+            title: "Dune".to_string(),
+            ..Default::default()
+        };
         let candidates = vec![
             candidate("Dune", None, &["A"]),
             candidate("Dune Messiah", None, &["B"]),
@@ -636,14 +688,22 @@ mod tests {
         c2.tags = vec!["Science Fiction".to_string(), "Adventure".to_string()];
         let merged = merge_tags(&[c1, c2]);
         assert!(merged.contains(&"Science Fiction".to_string()));
-        assert!(!merged.iter().any(|t| t.eq_ignore_ascii_case("accessible book")));
+        assert!(
+            !merged
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case("accessible book"))
+        );
     }
 
     /// 基本的多候选合并健全性测试：一本书的三个来源（共享 ISBN 的两个 +
     /// 标题作者一致但没有 ISBN 的一个）应该合并成一个结果。
     #[test]
     fn three_sources_of_the_same_book_merge_into_one() {
-        let q = Query { title: "Dune".to_string(), isbns: vec!["9780441013593".to_string()], ..Default::default() };
+        let q = Query {
+            title: "Dune".to_string(),
+            isbns: vec!["9780441013593".to_string()],
+            ..Default::default()
+        };
         let mut a = candidate("Dune", Some("9780441013593"), &["Open Library"]);
         a.authors = vec!["Frank Herbert".to_string()];
         let mut b = candidate("Dune", Some("9780441013593"), &["Google Books"]);

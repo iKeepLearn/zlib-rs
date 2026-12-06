@@ -5,7 +5,7 @@ use std::future::Future;
 use tokio::task::JoinSet;
 use zlib_core::{DomainCheck, ProbeOptions};
 
-use crate::settings_service::{SettingsService, DEFAULT_DOMAIN};
+use crate::settings_service::{DEFAULT_DOMAIN, SettingsService};
 
 pub struct DomainService;
 

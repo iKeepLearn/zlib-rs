@@ -9,16 +9,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 use tokio::task::AbortHandle;
 use zlib_app::{DeliveryTargets, DownloadOutcome, DownloadService};
 use zlib_core::Client;
 
 use crate::keys;
 use crate::netfail;
-use crate::page::{new_id, Cx, Err, Event, Nav, Page, ScreenId, TaskMsg};
+use crate::page::{Cx, Err, Event, Nav, Page, ScreenId, TaskMsg, new_id};
 use crate::text;
 use crate::theme::Theme;
 use crate::widgets::{self, bold, fg};
@@ -296,7 +296,7 @@ impl Page for DownloadPage {
 mod tests {
     use super::*;
     use crate::keys::{ctrl, key};
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;

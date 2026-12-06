@@ -4,13 +4,13 @@
 //! 设置页在子页面关闭后（`on_resume`）重新读取显示的值，所以改完回来看到的就是新值。
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 use zlib_app::{DomainService, SettingsService};
 
 use crate::keys;
-use crate::page::{new_id, Cx, Nav, Page, ScreenId};
+use crate::page::{Cx, Nav, Page, ScreenId, new_id};
 use crate::pages::dir_picker::DirPicker;
 use crate::pages::domain::DomainPage;
 use crate::text;
@@ -172,7 +172,7 @@ impl Page for DownloadSettingsPage {
 mod tests {
     use super::*;
     use crate::keys::key;
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;

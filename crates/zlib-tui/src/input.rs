@@ -196,7 +196,7 @@ impl TextInput {
 mod tests {
     use super::*;
     use crate::keys::{ctrl, key};
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crossterm::event::KeyCode;
 
     fn typed(input: &mut TextInput, s: &str) {

@@ -11,7 +11,7 @@
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-use crate::eapi::{eapi_scalar_to_string, RawBook};
+use crate::eapi::{RawBook, eapi_scalar_to_string};
 
 /// 字符串字段：`null`→空串；数字/布尔→它们的文本；对象/数组→空串。
 pub(crate) fn string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {

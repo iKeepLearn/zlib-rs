@@ -13,13 +13,12 @@ use reqwest::redirect::Policy;
 use serde::Serialize;
 use url::Url;
 
-use crate::domain_policy::{user_mirrors, ALLOWED_DOMAIN_SUFFIXES};
+use crate::domain_policy::{ALLOWED_DOMAIN_SUFFIXES, user_mirrors};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_PROBE_REDIRECTS: usize = 3;
 const MAX_PROBE_BODY_BYTES: usize = 64 << 10;
-const PROBE_USER_AGENT: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const PROBE_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /// 每个 Z-Library EAPI 主机都能在未登录时应答的端点。
 pub const EAPI_DOMAINS_INFO_PATH: &str = "/eapi/info/domains";

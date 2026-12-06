@@ -4,15 +4,15 @@
 use std::time::Instant;
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 use tokio::task::AbortHandle;
 use zlib_app::DomainService;
 use zlib_core::DomainCheck;
 
 use crate::keys;
-use crate::page::{new_id, Cx, Nav, Page, ScreenId, TaskMsg};
+use crate::page::{Cx, Nav, Page, ScreenId, TaskMsg, new_id};
 use crate::pages::domain::{is_usable, probe_task, switch_task};
 use crate::text;
 use crate::theme::Theme;
@@ -132,7 +132,7 @@ impl Page for DoctorPage {
                 return Nav::Many(navs);
             }
             TaskMsg::DomainSwitched(Err(e)) => {
-                return Nav::error(text::redact_urls(&text::clean(&e.to_string())))
+                return Nav::error(text::redact_urls(&text::clean(&e.to_string())));
             }
             _ => {}
         }
@@ -194,7 +194,10 @@ impl Page for DoctorPage {
                 fg(th.error),
             )));
             lines.push(Line::raw(""));
-            for l in text::wrap("Check your network, or set ZLIB_PROXY if you need a proxy, then press r to check again.", w) {
+            for l in text::wrap(
+                "Check your network, or set ZLIB_PROXY if you need a proxy, then press r to check again.",
+                w,
+            ) {
                 lines.push(Line::from(Span::styled(l, fg(th.muted))));
             }
         } else if avail.is_empty() {
@@ -211,7 +214,7 @@ impl Page for DoctorPage {
 mod tests {
     use super::*;
     use crate::keys::key;
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;

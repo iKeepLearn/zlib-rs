@@ -3,12 +3,12 @@
 //! 字母用固定字形，终端缩放时字标不会变形；一条 Accent→Link 的渐变横跨所有列，
 //! 同一列的所有行颜色相同（与 Crush 的 `ApplyForegroundGrad` 一致）。
 
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 
 use crate::text;
-use crate::theme::{blend_1d, Theme};
+use crate::theme::{Theme, blend_1d};
 use crate::widgets::{self, bold, fg};
 
 /// Z L I B 四个字母，每个 5 行 5 列。
@@ -213,7 +213,7 @@ pub fn render(f: &mut Frame, area: Rect, th: &Theme, signed_in: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
 
     fn th() -> Theme {

@@ -1,18 +1,22 @@
 //! 登录用例：校验域名、调用 EAPI 登录、落盘会话。
 //! 任何前端（CLI/TUI/MCP）需要登录时都调用这里，而不是各自实现一遍。
 
-use zlib_config::{save_session, Session};
-use zlib_core::{parse_allowed_domain, Client};
+use zlib_config::{Session, save_session};
+use zlib_core::{Client, parse_allowed_domain};
 
 use crate::errors::{AppError, Result};
-use crate::settings_service::{SettingsService, DEFAULT_DOMAIN};
+use crate::settings_service::{DEFAULT_DOMAIN, SettingsService};
 
 pub struct LoginService;
 
 impl LoginService {
     /// 执行登录并持久化会话。成功后返回已登录的 `Client`，调用方可以直接
     /// 继续用它发起后续请求，不需要重新从磁盘加载。
-    pub async fn login(email: &str, password: &str, domain_override: Option<&str>) -> Result<Client> {
+    pub async fn login(
+        email: &str,
+        password: &str,
+        domain_override: Option<&str>,
+    ) -> Result<Client> {
         let domain = Self::resolve_login_domain(domain_override)?;
 
         let client = Client::builder().domain(domain.clone()).build()?;
@@ -57,7 +61,10 @@ impl LoginService {
 
     /// 导入浏览器导出的 Netscape cookie 文件作为登录态（账号无法用密码登录时用），
     /// 返回（域名，导入的 Cookie 数）。不联网：只校验文件里有两个认证 Cookie 并保存会话。
-    pub fn import_cookies(file: &std::path::Path, domain_override: Option<&str>) -> Result<(String, usize)> {
+    pub fn import_cookies(
+        file: &std::path::Path,
+        domain_override: Option<&str>,
+    ) -> Result<(String, usize)> {
         let domain = Self::resolve_login_domain(domain_override)?.into_inner();
         crate::cookies::import_cookie_file(file, &domain)
     }

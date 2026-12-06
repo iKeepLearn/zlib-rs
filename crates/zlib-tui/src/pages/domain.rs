@@ -10,16 +10,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 use tokio::task::AbortHandle;
-use zlib_app::{AppError, DomainService, LoginService, SettingsService, DEFAULT_DOMAIN};
-use zlib_core::{parse_mirror_origin, DomainCheck};
+use zlib_app::{AppError, DEFAULT_DOMAIN, DomainService, LoginService, SettingsService};
+use zlib_core::{DomainCheck, parse_mirror_origin};
 
 use crate::input::TextInput;
 use crate::keys;
-use crate::page::{new_id, Action, Cx, Nav, Page, ScreenId, TaskMsg};
+use crate::page::{Action, Cx, Nav, Page, ScreenId, TaskMsg, new_id};
 use crate::pages::confirm::ConfirmPage;
 use crate::text;
 use crate::theme::Theme;
@@ -573,7 +573,7 @@ impl Page for DomainPage {
 mod tests {
     use super::*;
     use crate::keys::key;
-    use crate::theme::{named_theme, DEFAULT_THEME};
+    use crate::theme::{DEFAULT_THEME, named_theme};
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;
@@ -795,9 +795,11 @@ mod tests {
             "200 但不是 Z-Library 应答：不能进入信任确认"
         );
         match &p.mode {
-            Mode::Add { error, .. } => assert!(error
-                .as_deref()
-                .is_some_and(|e| e.contains("did not answer like Z-Library"))),
+            Mode::Add { error, .. } => assert!(
+                error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("did not answer like Z-Library"))
+            ),
             _ => panic!(),
         }
     }

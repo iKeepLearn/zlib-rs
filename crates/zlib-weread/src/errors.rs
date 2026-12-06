@@ -52,7 +52,9 @@ impl fmt::Display for WeReadError {
             WeReadError::QrExpired => write!(f, "WeRead login QR code expired"),
             WeReadError::QrDeclined => write!(f, "WeRead login was declined in WeChat"),
             WeReadError::UnsupportedFormat => write!(f, "WeRead does not accept this file type"),
-            WeReadError::FileTooLarge(detail) => write!(f, "file is too large for WeRead: {detail}"),
+            WeReadError::FileTooLarge(detail) => {
+                write!(f, "file is too large for WeRead: {detail}")
+            }
             WeReadError::ImportUnconfirmed(detail) => write!(
                 f,
                 "WeRead did not confirm the import; check the shelf before retrying: {detail}"
@@ -62,9 +64,18 @@ impl fmt::Display for WeReadError {
                 write!(f, "WeRead import limit reached{}", suffix(msg))
             }
             WeReadError::RateLimited(msg) => {
-                write!(f, "WeRead is limiting requests; try again later{}", suffix(msg))
+                write!(
+                    f,
+                    "WeRead is limiting requests; try again later{}",
+                    suffix(msg)
+                )
             }
-            WeReadError::Api { path, status, code, message } => {
+            WeReadError::Api {
+                path,
+                status,
+                code,
+                message,
+            } => {
                 write!(f, "WeRead {path} failed (HTTP {status}")?;
                 if *code != 0 {
                     write!(f, ", errCode {code}")?;
@@ -74,7 +85,9 @@ impl fmt::Display for WeReadError {
             }
             WeReadError::Io(e) => write!(f, "{e}"),
             WeReadError::Network(e) => write!(f, "{e}"),
-            WeReadError::InvalidJson(detail) => write!(f, "WeRead response was not valid JSON: {detail}"),
+            WeReadError::InvalidJson(detail) => {
+                write!(f, "WeRead response was not valid JSON: {detail}")
+            }
             WeReadError::Other(detail) => write!(f, "{detail}"),
         }
     }
@@ -117,18 +130,25 @@ impl WeReadError {
         match code {
             -2999 => WeReadError::ImportLimit(message),
             -2014 => WeReadError::RateLimited(message),
-            _ => WeReadError::Api { path: path.to_string(), status, code, message },
+            _ => WeReadError::Api {
+                path: path.to_string(),
+                status,
+                code,
+                message,
+            },
         }
     }
 
     /// 这个错误是否是 WeRead 的导入额度限制。
     pub fn is_import_limit(&self) -> bool {
-        matches!(self, WeReadError::ImportLimit(_)) || matches!(self, WeReadError::Api { code: -2999, .. })
+        matches!(self, WeReadError::ImportLimit(_))
+            || matches!(self, WeReadError::Api { code: -2999, .. })
     }
 
     /// 这个错误是否是限流。
     pub fn is_rate_limited(&self) -> bool {
-        matches!(self, WeReadError::RateLimited(_)) || matches!(self, WeReadError::Api { code: -2014, .. })
+        matches!(self, WeReadError::RateLimited(_))
+            || matches!(self, WeReadError::Api { code: -2014, .. })
     }
 }
 
@@ -140,7 +160,12 @@ mod tests {
 
     #[test]
     fn from_api_response_maps_import_limit_code() {
-        let err = WeReadError::from_api_response("/cos/getcredential", 200, -2999, Some("daily limit".to_string()));
+        let err = WeReadError::from_api_response(
+            "/cos/getcredential",
+            200,
+            -2999,
+            Some("daily limit".to_string()),
+        );
         assert!(err.is_import_limit());
         assert!(err.to_string().contains("daily limit"));
     }

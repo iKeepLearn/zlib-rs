@@ -6,15 +6,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::device::{hmac_sha1_hex, sha1_hex, COS_HOST_SUFFIX};
+use crate::device::{COS_HOST_SUFFIX, hmac_sha1_hex, sha1_hex};
 use crate::errors::{Result, WeReadError};
 
 /// 腾讯云 COS 桶名的形状（name-appid）。校验它可以防止服务端返回的桶名
 /// 把上传引导到别的主机。
-static COS_BUCKET_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,62}$").unwrap());
+static COS_BUCKET_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,62}$").unwrap());
 
 /// 从 COS 的 XML 错误体里提取 `<Code>`。
-static COS_ERROR_CODE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<Code>([A-Za-z]{1,64})</Code>").unwrap());
+static COS_ERROR_CODE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<Code>([A-Za-z]{1,64})</Code>").unwrap());
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CosCredentials {
@@ -59,7 +61,10 @@ pub async fn put_cos(
         .and_then(|u| u.host_str().map(|h| h.to_string()))
         .unwrap_or_default();
 
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
     let (start, mut end) = (now - 60, now + 3600);
     if cred.expires > now && cred.expires < end {
         end = cred.expires;
@@ -123,7 +128,12 @@ pub fn cos_authorization(
         .iter()
         .map(|name| format!("{}={}", cos_escape(name), cos_escape(&headers[*name])))
         .collect();
-    let http_string = format!("{}\n{}\n\n{}\n", method.to_lowercase(), path, pairs.join("&"));
+    let http_string = format!(
+        "{}\n{}\n\n{}\n",
+        method.to_lowercase(),
+        path,
+        pairs.join("&")
+    );
     let string_to_sign = format!("sha1\n{key_time}\n{}\n", sha1_hex(&http_string));
     let sign_key = hmac_sha1_hex(secret_key, &key_time);
     let signature = hmac_sha1_hex(&sign_key, &string_to_sign);
@@ -150,7 +160,10 @@ fn cos_escape(s: &str) -> String {
             } else {
                 let mut buf = [0u8; 4];
                 let bytes = c.encode_utf8(&mut buf).as_bytes();
-                bytes.iter().map(|b| format!("%{b:02X}")).collect::<String>()
+                bytes
+                    .iter()
+                    .map(|b| format!("%{b:02X}"))
+                    .collect::<String>()
             }
         })
         .collect()
@@ -183,8 +196,24 @@ mod tests {
         let mut headers = std::collections::BTreeMap::new();
         headers.insert("content-length".to_string(), "100".to_string());
         headers.insert("host".to_string(), "example.com".to_string());
-        let sig1 = cos_authorization("AKID", "SECRET", "PUT", "/path/to/obj", &headers, 1000, 2000);
-        let sig2 = cos_authorization("AKID", "SECRET", "PUT", "/path/to/obj", &headers, 1000, 2000);
+        let sig1 = cos_authorization(
+            "AKID",
+            "SECRET",
+            "PUT",
+            "/path/to/obj",
+            &headers,
+            1000,
+            2000,
+        );
+        let sig2 = cos_authorization(
+            "AKID",
+            "SECRET",
+            "PUT",
+            "/path/to/obj",
+            &headers,
+            1000,
+            2000,
+        );
         assert_eq!(sig1, sig2);
         assert!(sig1.contains("q-sign-algorithm=sha1"));
         assert!(sig1.contains("q-ak=AKID"));
@@ -197,11 +226,23 @@ mod tests {
         // 核实整条签名算法（转小写方法名、路径不转义、header 按字典序
         // 排列并用 `cos_escape` 编码、两层 HMAC-SHA1）都保持一致。
         let mut headers = std::collections::BTreeMap::new();
-        headers.insert("host".to_string(), "b-1.cos.accelerate.myqcloud.com".to_string());
+        headers.insert(
+            "host".to_string(),
+            "b-1.cos.accelerate.myqcloud.com".to_string(),
+        );
         headers.insert("content-length".to_string(), "13".to_string());
-        let got = cos_authorization("AKIDexample", "secret", "PUT", "/a b.epub", &headers, 100, 200);
+        let got = cos_authorization(
+            "AKIDexample",
+            "secret",
+            "PUT",
+            "/a b.epub",
+            &headers,
+            100,
+            200,
+        );
 
-        let http_string = "put\n/a b.epub\n\ncontent-length=13&host=b-1.cos.accelerate.myqcloud.com\n";
+        let http_string =
+            "put\n/a b.epub\n\ncontent-length=13&host=b-1.cos.accelerate.myqcloud.com\n";
         let string_to_sign = format!("sha1\n100;200\n{}\n", sha1_hex(http_string));
         let sign_key = hmac_sha1_hex("secret", "100;200");
         let signature = hmac_sha1_hex(&sign_key, &string_to_sign);

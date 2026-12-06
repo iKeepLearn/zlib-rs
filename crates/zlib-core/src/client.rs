@@ -16,23 +16,22 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::{redirect::Policy, Client as HttpClient, Method};
+use reqwest::{Client as HttpClient, Method, redirect::Policy};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::RwLock;
 
-use crate::domain_policy::{parse_allowed_domain, AllowedDomain};
+use crate::constants::SearchOptions;
+use crate::domain_policy::{AllowedDomain, parse_allowed_domain};
 use crate::eapi::{
-    self, parse_book_feed_response, parse_book_ref, parse_book_response, parse_delete_response,
-    parse_history_response, parse_login_response, parse_numeric_book_id, parse_profile_response,
-    parse_saved_books_response, parse_search_response, EapiRequest, EAPI_LOGIN_PATH,
-    EAPI_SEARCH_PATH,
+    self, EAPI_LOGIN_PATH, EAPI_SEARCH_PATH, EapiRequest, parse_book_feed_response, parse_book_ref,
+    parse_book_response, parse_delete_response, parse_history_response, parse_login_response,
+    parse_numeric_book_id, parse_profile_response, parse_saved_books_response,
+    parse_search_response,
 };
 use crate::errors::{ClientError, Result};
 use crate::model::{Book, DownloadHistoryResult, SearchResult, UserProfile};
-use crate::constants::SearchOptions;
 
-const DEFAULT_USER_AGENT: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_REDIRECTS: usize = 10;
 
@@ -97,9 +96,9 @@ impl ClientBuilder {
     }
 
     pub fn build(self) -> Result<Client> {
-        let domain = self
-            .domain
-            .unwrap_or_else(|| parse_allowed_domain("https://z-lib.gd").expect("built-in domain must parse"));
+        let domain = self.domain.unwrap_or_else(|| {
+            parse_allowed_domain("https://z-lib.gd").expect("built-in domain must parse")
+        });
 
         let mut builder = HttpClient::builder()
             .user_agent(DEFAULT_USER_AGENT)
@@ -191,7 +190,13 @@ impl Client {
 
     /// 搜索书籍。对应 `searchEAPIContext`：POST `/eapi/book/search`，支持
     /// 精确匹配、年份范围、语言/格式过滤、排序。
-    pub async fn search(&self, query: &str, page: u32, limit: u32, opts: Option<&SearchOptions>) -> Result<SearchResult> {
+    pub async fn search(
+        &self,
+        query: &str,
+        page: u32,
+        limit: u32,
+        opts: Option<&SearchOptions>,
+    ) -> Result<SearchResult> {
         if query.trim().is_empty() {
             return Err(ClientError::EmptyQuery);
         }
@@ -317,7 +322,10 @@ impl Client {
             .map_err(|_| ClientError::InvalidDomainOrigin)?;
 
         let is_eapi_file_link = target.scheme() == base.scheme()
-            && target.host_str().map(|h| h.eq_ignore_ascii_case(base.host_str().unwrap_or(""))).unwrap_or(false)
+            && target
+                .host_str()
+                .map(|h| h.eq_ignore_ascii_case(base.host_str().unwrap_or("")))
+                .unwrap_or(false)
             && target.path().starts_with("/eapi/book/")
             && target.path().ends_with("/file");
 
@@ -456,7 +464,12 @@ fn is_retryable(err: &ClientError) -> bool {
 /// 构造搜索请求的表单字段。抽成独立的纯函数（不涉及网络/锁），这样
 /// `languages[]`/`extensions[]` 多值编码是否正确可以直接用单元测试验证，
 /// 不需要真实发请求。
-fn build_search_form(query: &str, page: u32, limit: u32, opts: Option<&SearchOptions>) -> Vec<(&'static str, String)> {
+fn build_search_form(
+    query: &str,
+    page: u32,
+    limit: u32,
+    opts: Option<&SearchOptions>,
+) -> Vec<(&'static str, String)> {
     let mut form: Vec<(&'static str, String)> = vec![
         ("message", query.to_string()),
         ("page", page.to_string()),
@@ -505,10 +518,19 @@ fn has_web_page_extension(file_name: &str) -> bool {
 /// `filenameFromResponse`。真实实现需要解析 RFC 6266 的
 /// `filename*=UTF-8''...` 扩展语法；这里只处理常见的 `filename="..."` 形式。
 fn filename_from_response(resp: &reqwest::Response, fallback_url: &str) -> String {
-    if let Some(cd) = resp.headers().get("content-disposition").and_then(|v| v.to_str().ok()) {
+    if let Some(cd) = resp
+        .headers()
+        .get("content-disposition")
+        .and_then(|v| v.to_str().ok())
+    {
         if let Some(start) = cd.find("filename=") {
             let rest = &cd[start + "filename=".len()..];
-            let trimmed = rest.trim_matches('"').split(';').next().unwrap_or("").trim();
+            let trimmed = rest
+                .trim_matches('"')
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim();
             if !trimmed.is_empty() {
                 return trimmed.to_string();
             }
@@ -516,7 +538,10 @@ fn filename_from_response(resp: &reqwest::Response, fallback_url: &str) -> Strin
     }
     reqwest::Url::parse(fallback_url)
         .ok()
-        .and_then(|u| u.path_segments().and_then(|mut s| s.next_back().map(|s| s.to_string())))
+        .and_then(|u| {
+            u.path_segments()
+                .and_then(|mut s| s.next_back().map(|s| s.to_string()))
+        })
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "download".to_string())
 }
@@ -606,8 +631,14 @@ mod tests {
             exact: false,
             from_year: None,
             to_year: None,
-            languages: vec![crate::constants::Language::English, crate::constants::Language::Chinese],
-            extensions: vec![crate::constants::Extension::Epub, crate::constants::Extension::Pdf],
+            languages: vec![
+                crate::constants::Language::English,
+                crate::constants::Language::Chinese,
+            ],
+            extensions: vec![
+                crate::constants::Extension::Epub,
+                crate::constants::Extension::Pdf,
+            ],
             order: None,
         };
         let form = build_search_form("dune", 1, 10, Some(&opts));

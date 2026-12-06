@@ -7,7 +7,7 @@
 
 use std::io::{self, BufRead, IsTerminal, Write};
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 /// 解析邮箱输入：去掉首尾空白；空输入使用默认值（上次登录的邮箱），都没有就报错。
 pub fn resolve_email(input: &str, default: Option<&str>) -> Result<String> {

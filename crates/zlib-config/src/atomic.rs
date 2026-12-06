@@ -99,7 +99,9 @@ fn write_once(path: &Path, dir: &Path, data: &[u8]) -> Result<(), AtomicWriteErr
     }
 
     tmp.write_all(data).map_err(AtomicWriteError::WriteTemp)?;
-    tmp.as_file().sync_all().map_err(AtomicWriteError::WriteTemp)?;
+    tmp.as_file()
+        .sync_all()
+        .map_err(AtomicWriteError::WriteTemp)?;
 
     tmp.persist(path)
         .map(|_file| ())

@@ -52,8 +52,7 @@ static BRACKETED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[(\[{（［【].*?[)\]}）］】]").unwrap());
 static SUBTITLE_CUT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s*[:：]\s.*$|\s+[-–—]\s+.*$|[:：].*$").unwrap());
-static LEAD_ARTICLE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(the|a|an)\s+").unwrap());
+static LEAD_ARTICLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(the|a|an)\s+").unwrap());
 static ROLE_SUFFIXES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s*[著译譯编編撰]+$").unwrap());
 
@@ -91,7 +90,11 @@ fn dice(a: &[char], b: &[char]) -> f64 {
         return 0.0;
     }
     if a.len() == 1 || b.len() == 1 {
-        return if a.len() == b.len() && a[0] == b[0] { 1.0 } else { 0.0 };
+        return if a.len() == b.len() && a[0] == b[0] {
+            1.0
+        } else {
+            0.0
+        };
     }
     let mut counts: HashMap<(char, char), i32> = HashMap::new();
     for i in 0..a.len() - 1 {
@@ -249,13 +252,40 @@ static LANG_TAG_RE: LazyLock<Regex> =
 fn language_codes() -> &'static HashMap<&'static str, &'static str> {
     static MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
         HashMap::from([
-            ("eng", "en"), ("fre", "fr"), ("fra", "fr"), ("ger", "de"), ("deu", "de"),
-            ("spa", "es"), ("ita", "it"), ("por", "pt"), ("rus", "ru"), ("chi", "zh"),
-            ("zho", "zh"), ("jpn", "ja"), ("kor", "ko"), ("ara", "ar"), ("dut", "nl"),
-            ("nld", "nl"), ("swe", "sv"), ("nor", "no"), ("dan", "da"), ("fin", "fi"),
-            ("pol", "pl"), ("tur", "tr"), ("gre", "el"), ("ell", "el"), ("heb", "he"),
-            ("hin", "hi"), ("cze", "cs"), ("ces", "cs"), ("hun", "hu"), ("lat", "la"),
-            ("ukr", "uk"), ("vie", "vi"), ("tha", "th"), ("ind", "id"),
+            ("eng", "en"),
+            ("fre", "fr"),
+            ("fra", "fr"),
+            ("ger", "de"),
+            ("deu", "de"),
+            ("spa", "es"),
+            ("ita", "it"),
+            ("por", "pt"),
+            ("rus", "ru"),
+            ("chi", "zh"),
+            ("zho", "zh"),
+            ("jpn", "ja"),
+            ("kor", "ko"),
+            ("ara", "ar"),
+            ("dut", "nl"),
+            ("nld", "nl"),
+            ("swe", "sv"),
+            ("nor", "no"),
+            ("dan", "da"),
+            ("fin", "fi"),
+            ("pol", "pl"),
+            ("tur", "tr"),
+            ("gre", "el"),
+            ("ell", "el"),
+            ("heb", "he"),
+            ("hin", "hi"),
+            ("cze", "cs"),
+            ("ces", "cs"),
+            ("hun", "hu"),
+            ("lat", "la"),
+            ("ukr", "uk"),
+            ("vie", "vi"),
+            ("tha", "th"),
+            ("ind", "id"),
         ])
     });
     &MAP
@@ -276,8 +306,9 @@ pub fn normalize_language(s: &str) -> Option<String> {
 
 static ISO_DATE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?:[T ].*)?$").unwrap());
-static CN_DATE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(\d{4})\s*年(?:\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?)?").unwrap());
+static CN_DATE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\d{4})\s*年(?:\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?)?").unwrap()
+});
 static TEXT_DATE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:(\d{1,2})\s+)?([a-zA-Z]{3})[a-zA-Z]*\.?\s*(?:(\d{1,2}),?\s+)?(\d{4})\b")
         .unwrap()
@@ -287,9 +318,18 @@ static YEAR_ONLY_RE: LazyLock<Regex> =
 
 fn month_number(abbr: &str) -> Option<&'static str> {
     match abbr.to_lowercase().as_str() {
-        "jan" => Some("01"), "feb" => Some("02"), "mar" => Some("03"), "apr" => Some("04"),
-        "may" => Some("05"), "jun" => Some("06"), "jul" => Some("07"), "aug" => Some("08"),
-        "sep" => Some("09"), "oct" => Some("10"), "nov" => Some("11"), "dec" => Some("12"),
+        "jan" => Some("01"),
+        "feb" => Some("02"),
+        "mar" => Some("03"),
+        "apr" => Some("04"),
+        "may" => Some("05"),
+        "jun" => Some("06"),
+        "jul" => Some("07"),
+        "aug" => Some("08"),
+        "sep" => Some("09"),
+        "oct" => Some("10"),
+        "nov" => Some("11"),
+        "dec" => Some("12"),
         _ => None,
     }
 }
@@ -300,14 +340,25 @@ fn month_number(abbr: &str) -> Option<&'static str> {
 pub fn normalize_date(s: &str) -> Option<String> {
     let s = s.trim();
     if let Some(caps) = ISO_DATE_RE.captures(s) {
-        return join_date(&caps[1], caps.get(2).map(|m| m.as_str()), caps.get(3).map(|m| m.as_str()));
+        return join_date(
+            &caps[1],
+            caps.get(2).map(|m| m.as_str()),
+            caps.get(3).map(|m| m.as_str()),
+        );
     }
     if let Some(caps) = CN_DATE_RE.captures(s) {
-        return join_date(&caps[1], caps.get(2).map(|m| m.as_str()), caps.get(3).map(|m| m.as_str()));
+        return join_date(
+            &caps[1],
+            caps.get(2).map(|m| m.as_str()),
+            caps.get(3).map(|m| m.as_str()),
+        );
     }
     if let Some(caps) = TEXT_DATE_RE.captures(s) {
         if let Some(month) = month_number(&caps[2]) {
-            let day = caps.get(1).map(|m| m.as_str()).or_else(|| caps.get(3).map(|m| m.as_str()));
+            let day = caps
+                .get(1)
+                .map(|m| m.as_str())
+                .or_else(|| caps.get(3).map(|m| m.as_str()));
             return join_date(&caps[4], Some(month), day);
         }
     }
@@ -338,7 +389,11 @@ fn join_date(y: &str, m: Option<&str>, d: Option<&str>) -> Option<String> {
 
 /// 某年某月的天数。
 fn days_in(year: i32, month: i32) -> i32 {
-    let (next_year, next_month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
     // 下个月第 0 天 = 当月最后一天。用儒略日算法避免依赖 chrono。
     days_before_month(next_year, next_month) - days_before_month(year, month)
 }
@@ -398,7 +453,10 @@ mod tests {
 
     #[test]
     fn main_title_strips_subtitle_and_bracket_and_article() {
-        assert_eq!(main_title("The War of Art: Winning the Inner Creative Battle"), "War of Art");
+        assert_eq!(
+            main_title("The War of Art: Winning the Inner Creative Battle"),
+            "War of Art"
+        );
     }
 
     #[test]
@@ -436,7 +494,10 @@ mod tests {
 
     #[test]
     fn normalize_date_parses_chinese_date() {
-        assert_eq!(normalize_date("2008年1月5日"), Some("2008-01-05".to_string()));
+        assert_eq!(
+            normalize_date("2008年1月5日"),
+            Some("2008-01-05".to_string())
+        );
     }
 
     #[test]

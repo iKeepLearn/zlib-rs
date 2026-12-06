@@ -878,8 +878,18 @@ impl OpfDoc {
         } else {
             unique_value
         };
+
+        let scheme_attr = if v3 {
+            String::new()
+        } else {
+            format!(
+                " opf:scheme=\"{}\"",
+                esc_attr(&unique_scheme.to_uppercase())
+            )
+        };
+
         out.push_str(&format!(
-            "    <dc:identifier id=\"book-id\">{}</dc:identifier>\n",
+            "    <dc:identifier id=\"book-id\"{scheme_attr}>{}</dc:identifier>\n",
             esc_text(&identifier_text(unique_scheme, unique_value, v3))
         ));
 
@@ -1307,7 +1317,7 @@ mod tests {
 
             let options = zip::write::SimpleFileOptions::default();
             writer
-                .start_file("META-INF/container.xml", options.clone())
+                .start_file("META-INF/container.xml", options)
                 .unwrap();
             writer
                 .write_all(
@@ -1417,5 +1427,41 @@ mod tests {
         let written = write_epub(&data, &changes).unwrap();
         let m = read_epub(&written).unwrap();
         assert_eq!(m.identifier("uuid"), "some-uuid");
+    }
+
+    #[test]
+    fn write_epub2_preserves_identifier_scheme_attribute() {
+        let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+    <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="BookId">
+      <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+        <dc:identifier id="BookId" opf:scheme="UUID">some-uuid</dc:identifier>
+        <dc:title>Old Title</dc:title>
+      </metadata>
+      <manifest/>
+      <spine/>
+    </package>"#;
+
+        let data = build_minimal_epub(opf);
+
+        let changes = Changes {
+            title: Some("New Title".to_string()),
+            ..Default::default()
+        };
+
+        let written = write_epub(&data, &changes).unwrap();
+        let book = EpubBook::open(&written).unwrap();
+
+        let identifier = book
+            .opf
+            .dc_elements
+            .iter()
+            .find(|e| e.local == "identifier")
+            .unwrap();
+
+        assert_eq!(
+            identifier.attrs.get("scheme").map(String::as_str),
+            Some("UUID")
+        );
+        assert_eq!(identifier.text, "some-uuid");
     }
 }

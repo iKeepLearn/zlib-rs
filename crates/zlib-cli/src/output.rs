@@ -7,7 +7,7 @@
 //! 书单是书的数组、搜索是 `{books, page, total_pages}`，**书的 `id` 一律输出 `id:hash`**
 //! （`zlib download` 要的就是这个形式）。
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use zlib_core::{
     Book, DomainCheck, DownloadHistoryItem, DownloadHistoryResult, SearchResult, UserProfile,
@@ -73,11 +73,7 @@ pub fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
 
 fn dash_if_empty(s: &str) -> String {
     let s = clean(s);
-    if s.is_empty() {
-        "-".to_string()
-    } else {
-        s
-    }
+    if s.is_empty() { "-".to_string() } else { s }
 }
 
 pub fn books_table(books: &[Book], full_title: bool) -> String {
@@ -444,12 +440,14 @@ mod tests {
 
     #[test]
     fn json_output_is_a_single_line() {
-        assert!(!json_line(&search_json(&SearchResult {
-            books: vec![book(1), book(2)],
-            page: 1,
-            total_pages: 1
-        }))
-        .contains('\n'));
+        assert!(
+            !json_line(&search_json(&SearchResult {
+                books: vec![book(1), book(2)],
+                page: 1,
+                total_pages: 1
+            }))
+            .contains('\n')
+        );
     }
 
     #[test]
