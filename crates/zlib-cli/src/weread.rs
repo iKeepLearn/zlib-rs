@@ -1,5 +1,3 @@
-use std::process;
-
 use crate::cli::WereadCommand;
 use indicatif::{HumanBytes, ProgressBar, ProgressStyle};
 use zlib_app::WeReadService;
@@ -21,7 +19,7 @@ async fn run_weread_login() -> anyhow::Result<()> {
     println!("  {}", url);
     if let Err(err) = qr2term::print_qr(url) {
         eprintln!("QR error {err}");
-        process::exit(1);
+        return Err(err.into());
     };
     println!("Waiting for confirmation…");
 
