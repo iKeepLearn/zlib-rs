@@ -219,7 +219,7 @@ jobs:
 
       # 上传平台构建产物。
       - name: Upload artifact
-        uses: actions/upload-artifact@v7.0.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: zlib-${{ matrix.target }}
           path: ${{ env.ASSET }}
