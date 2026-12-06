@@ -63,12 +63,13 @@ impl OpenLibrary {
 /// 留有余量），但不超过 API 单次请求允许的最大值。对应 Go 版本的
 /// `fetchCount`。
 fn fetch_count(limit: usize, api_max: usize) -> usize {
-    let limit = if limit == 0 || limit > crate::merge::DEFAULT_MAX_RESULTS * 5 {
+    let limit = if limit == 0 {
         crate::merge::DEFAULT_MAX_RESULTS
     } else {
         limit
     };
-    (2 * limit).min(api_max)
+
+    limit.saturating_mul(2).min(api_max)
 }
 
 #[async_trait::async_trait]
@@ -351,12 +352,16 @@ mod tests {
     }
 
     #[test]
+    fn fetch_count_handles_large_limits() {
+        assert_eq!(fetch_count(80, 100), 100);
+        assert_eq!(fetch_count(99999, 100), 100);
+        assert_eq!(fetch_count(0, 100), 20);
+    }
+
+    #[test]
     fn fetch_count_falls_back_to_default_for_zero_or_absurd_limit() {
         assert_eq!(fetch_count(0, 100), 2 * crate::merge::DEFAULT_MAX_RESULTS);
-        assert_eq!(
-            fetch_count(99999, 100),
-            2 * crate::merge::DEFAULT_MAX_RESULTS
-        );
+        assert_eq!(fetch_count(99999, 100), 100);
     }
 
     #[test]

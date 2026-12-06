@@ -247,7 +247,39 @@ fn html_unescape(s: &str) -> String {
 }
 
 static LANG_TAG_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[a-z]{2}(-[a-z0-9]{2,8})*$").unwrap());
+    LazyLock::new(|| Regex::new(r"^[a-z]{2,3}(-[a-z0-9]{2,8})*$").unwrap());
+
+fn is_known_language(code: &str) -> bool {
+    language_codes().contains_key(code)
+        || matches!(
+            code,
+            "en" | "fr"
+                | "de"
+                | "es"
+                | "pt"
+                | "zh"
+                | "ja"
+                | "ko"
+                | "ar"
+                | "nl"
+                | "sv"
+                | "no"
+                | "da"
+                | "fi"
+                | "pl"
+                | "tr"
+                | "el"
+                | "he"
+                | "hi"
+                | "cs"
+                | "hu"
+                | "la"
+                | "uk"
+                | "vi"
+                | "th"
+                | "id"
+        )
+}
 
 fn language_codes() -> &'static HashMap<&'static str, &'static str> {
     static MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
@@ -295,12 +327,19 @@ fn language_codes() -> &'static HashMap<&'static str, &'static str> {
 pub fn normalize_language(s: &str) -> Option<String> {
     let s = s.trim().to_lowercase();
     let s = s.strip_prefix("/languages/").unwrap_or(&s);
+
     if let Some(code) = language_codes().get(s) {
         return Some(code.to_string());
     }
+
     if LANG_TAG_RE.is_match(s) {
-        return Some(s.to_string());
+        let primary = s.split('-').next()?;
+
+        if is_known_language(primary) {
+            return Some(s.to_string());
+        }
     }
+
     None
 }
 
@@ -551,5 +590,13 @@ mod tests {
     #[test]
     fn normalize_language_unknown_is_none() {
         assert_eq!(normalize_language("xx-invalid-code-too-long"), None);
+    }
+
+    #[test]
+    fn normalize_language_rejects_unknown_primary_language() {
+        assert_eq!(normalize_language("xx"), None);
+        assert_eq!(normalize_language("xx-invalid"), None);
+        assert_eq!(normalize_language("en-us"), Some("en-us".to_string()));
+        assert_eq!(normalize_language("zh-cn"), Some("zh-cn".to_string()));
     }
 }
