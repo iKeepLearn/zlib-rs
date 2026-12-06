@@ -27,7 +27,7 @@ const MAX_BOOK_SIZE: u64 = 300 << 20;
 /// 时长：WeRead App 每 2 秒问一次，问 90 次。
 pub const NOTIFY_INTERVAL: Duration = Duration::from_secs(2);
 pub const NOTIFY_ATTEMPTS: u32 = 90;
-/// 约束放弃一次导入这个尽力而为的请求。
+// /// 约束放弃一次导入这个尽力而为的请求。
 // pub const CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Notify 状态值。

@@ -14,7 +14,6 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use tokio::task::JoinSet;
 use zlib_app::{DeliveryTargets, DomainService, DownloadService, LoginService, SettingsService};
 use zlib_core::DomainCheck;
 
@@ -236,23 +235,6 @@ pub fn pick_download_dir(flag: Option<PathBuf>, saved: Option<PathBuf>) -> PathB
     flag.or(saved).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// 并发检查所有域名，结果按传入顺序返回。
-async fn probe_all(domains: Vec<String>) -> Vec<DomainCheck> {
-    let mut set = JoinSet::new();
-    let total = domains.len();
-    for (index, domain) in domains.into_iter().enumerate() {
-        set.spawn(async move { (index, DomainService::probe(&domain, true).await) });
-    }
-    let mut slots: Vec<Option<DomainCheck>> = vec![None; total];
-    while let Some(joined) = set.join_next().await {
-        // 某个探测任务 panic 时只丢掉它自己的结果，不影响其它域名。
-        if let Ok((index, check)) = joined {
-            slots[index] = Some(check);
-        }
-    }
-    slots.into_iter().flatten().collect()
-}
-
 /// 没有任何可用域名时的报错：附上每个域名失败的原因，用户才知道是网络问题还是被拦截。
 fn no_domain_error(checks: &[DomainCheck]) -> anyhow::Error {
     let mut message = String::from("no working domain found");
@@ -418,7 +400,8 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Doctor { json } => {
             let domains = DomainService::known_domains();
             let current = DomainService::current_domain();
-            let checks = with_spinner("Checking domains…", probe_all(domains)).await;
+            let checks =
+                with_spinner("Checking domains…", DomainService::probe_all(domains, true)).await;
             // 只列出确认可用的（拿到了 Z-Library 自己的应答），与 Go 版本和 TUI 一致。
             let available: Vec<DomainCheck> =
                 checks.iter().filter(|c| c.is_usable()).cloned().collect();

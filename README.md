@@ -2,11 +2,11 @@
 
 Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/heartleo/zlib)（Go / Cobra / Bubble Tea）的 **Rust 重写版**。
 
-它不是逐行翻译：协议层（EAPI）按 Go 版源码逐个端点核对后重新实现，应用层、命令行、终端界面按 Rust 的惯用方式重新拆分。目前**搜索、浏览、下载等核心流程已经可用**，Kindle、微信读书、元数据三块尚未迁移，详见 [迁移状态](#迁移状态)。
+它不是逐行翻译：协议层（EAPI）按 Go 版源码逐个端点核对后重新实现，应用层、命令行、终端界面按 Rust 的惯用方式重新拆分。目前**搜索、浏览、下载等核心流程已经可用**，MCP 服务器和微信读书导入也已可用；Kindle 尚未迁移，电子书元数据只做了一部分（仅 EPUB、仅 Open Library），详见 [迁移状态](#迁移状态)。
 
 - `zlib` —— 命令行（登录、搜索与筛选、书单、下载、资料、域名检测、镜像与设置，大多支持 `--json`）
 - `zlib-tui` —— 终端界面（搜索表单、书单、详情、下载、资料、域名检测、主题）
-- `zlib-mcp` —— MCP 服务器（**仅骨架，不可用**）
+- `zlib-mcp` —— MCP 服务器（stdio，11 个工具：搜索、详情、书单、历史、资料、域名检测、下载、导入微信读书；详见 [MCP 服务器](#mcp-服务器)）
 
 ## 目录
 
@@ -15,6 +15,7 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 - [快速开始](#快速开始)
 - [命令行用法](#命令行用法)
 - [终端界面用法](#终端界面用法)
+- [MCP 服务器](#mcp-服务器)
 - [配置与数据](#配置与数据)
 - [从 Go 版迁移](#从-go-版迁移)
 - [项目结构](#项目结构)
@@ -42,9 +43,10 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 | 颜色主题 | – | ✅ | 20 个内置主题，实时预览 |
 | 封面显示 | – | ❌ | TUI 只显示文字卡片 |
 | 发送到 Kindle | ❌ | ❌ | `--send-to-kindle` 目前总是提示"未配置" |
-| 导入微信读书 |  ✅  | ❌ |  |
-| 电子书元数据（查询 / 编辑） | ❌ | ❌ | 计划先做只读 |
-| MCP 服务器 / Agent 插件 | ❌ | – | `zlib-mcp` 只有骨架，没有 JSON-RPC 循环 |
+| 导入微信读书 | ✅ | ❌ | `zlib weread login/logout/import/whoami` 和 `download --send-to-weread`；TUI 里没有入口 |
+| 电子书元数据（查询 / 编辑） | 🔶 | ❌ | `zlib meta` 只支持 EPUB，只有 Open Library 一个来源，只能“查询后套用候选”，不能手动改字段；MOBI / PDF / FB2 / DOCX 和 Google Books / Goodreads / 豆瓣 / 微信读书来源是占位 |
+| MCP 服务器 | ✅ | – | 独立二进制 `zlib-mcp`，11 个工具；没有 `send_to_kindle` / 元数据工具（对应功能还没迁移） |
+| Agent 插件 / 站点 / 文档 | ❌ | – | Go 版的 `plugins/`、`packaging/mcpb`、`site/` 没有迁移 |
 | Homebrew / winget / 安装脚本 / `update` | ❌ | – | 目前只有 GitHub Release 二进制 |
 
 ## 安装
@@ -202,6 +204,27 @@ zlib mirrors remove https://example.org
 
 **信任镜像意味着你的登录 Cookie 会发给它。** `mirrors add` 会先探测对方是否真的以 Z-Library 的方式应答，再要求你明确确认；没有终端又没带 `--yes` 时会拒绝。"可用"要求拿到 Z-Library 自己的应答，而不是随便一个 200。
 
+### 微信读书与元数据
+
+```bash
+zlib weread login                      # 用微信扫码登录
+zlib weread whoami                     # 看当前登录的是哪个微信读书账号
+zlib weread import ~/Books/dune.epub   # 导入本地文件到书架
+zlib weread logout                     # 删除保存的登录
+zlib download <id:hash> --send-to-weread   # 下载后直接导入
+```
+
+可导入 EPUB、PDF、MOBI、AZW3、TXT；TXT 最大 20 MiB，其余最大 300 MiB。每次导入都计入微信读书的导入额度；如果错误提示“导入结果未确认”，先在手机上看书架，**不要直接重试**。
+
+```bash
+zlib meta book.epub                    # 只打印文件现有的元数据
+zlib meta book.epub --fetch            # 在 Open Library 查找候选并列出
+zlib meta book.epub --fetch --title "Dune" --authors "Frank Herbert"   # 换关键词再查
+zlib meta book.epub --apply 1          # 套用第 1 个候选（会重新查一次）
+```
+
+`--apply N` 会写入候选里文件还没有的字段，把握不大的匹配（输出里标了“check edition”/“may be another book”）不会自动填。因为它是重新查找一次，两次查询之间候选顺序可能变化，套用前请确认输出里的第 N 项就是你要的那本。目前只支持 EPUB，写入会重新生成 OPF，文件里的注释和非标准扩展元素会丢失。
+
 ### JSON 输出
 
 结构与 Go 版一致，已有的脚本和 Agent 可以原样使用。**书的 `id` 一律输出为 `id:hash`**（`download` 要的就是这个形式）：
@@ -301,6 +324,56 @@ zlib-tui
 
 内置域名：`1lib.sk`、`article.sk`、`articles.sk`、`z-lib.by`、`z-lib.fm`、`z-lib.gd`、`z-lib.gl`、`z-lib.sk`、`z-library.ec`、`z-library.im`、`z-library.qa`、`z-library.sk`、`z-library.website`、`zlib.bz`（及其子域名）。其它域名必须先作为镜像被你信任才能使用。
 
+## MCP 服务器
+
+`zlib-mcp` 通过 stdio 提供 [MCP](https://modelcontextprotocol.io) 服务，让 Claude Code、Codex 这类 agent 搜索和下载书。它用的是 `zlib login` 保存的会话；**不要在聊天里把密码或 Cookie 交给 agent**，登录请在自己的终端里做。
+
+### 接入
+
+```bash
+# Claude Code
+claude mcp add zlib -- zlib-mcp --allowed-dir ~/Books
+
+# 其它客户端：命令填 zlib-mcp，参数按需添加
+```
+
+### 工具
+
+| 工具 | 作用 | 需要登录 |
+| --- | --- | --- |
+| `search_books` | 搜索，可按格式、语言、年份、精确匹配、排序筛选（默认每页 10 条） | ✅ |
+| `get_book` | 一本书的详情（ISBN、简介、页数……） | ✅ |
+| `get_recommended_books` / `get_most_popular_books` | 推荐 / 最受欢迎 | ✅ |
+| `get_saved_books` | 收藏 | ✅ |
+| `get_download_history` | 下载历史，可按格式过滤 | ✅ |
+| `get_profile` | 账号资料和每日额度 | ✅ |
+| `check_domains` | 探测可用域名（不登录、不改设置；不接受代理参数） | – |
+| `download_book` | 下载到本地目录，可选导入微信读书（会覆盖同名文件） | ✅ |
+| `delete_download_history` | 删除一条远端下载历史（本地文件保留） | ✅ |
+| `import_to_weread` | 把本地文件导入微信读书 | 微信读书登录 |
+
+书的 ID 是 `id:hash` 形式，搜索、收藏、历史等结果里的 `id` 字段直接可用。`download_book` 会按客户端给的 `progressToken` 发进度通知。
+
+### 限制 agent 能做什么
+
+| 参数 | 环境变量 | 作用 |
+| --- | --- | --- |
+| `--read-only` | `ZLIB_MCP_READ_ONLY` | 只暴露只读工具：下载、删历史、微信读书导入全部关闭 |
+| `--disable-download` | `ZLIB_MCP_DISABLE_DOWNLOAD` | 关闭下载 |
+| `--disable-history-delete` | `ZLIB_MCP_DISABLE_HISTORY_DELETE` | 关闭删除历史 |
+| `--disable-weread` | `ZLIB_MCP_DISABLE_WEREAD` | 关闭微信读书导入（包括下载后导入） |
+| `--allowed-dir <目录>` | `ZLIB_MCP_ALLOWED_DIR` | 下载目录和导入的文件都必须在这个目录里（解开符号链接和 `..` 之后再检查） |
+| `--log-level <级别>` | `ZLIB_MCP_LOG_LEVEL` | `off` / `error` / `warn`（默认）/ `info` / `debug`，只写 stderr，不记录工具参数 |
+
+命令行优先于环境变量；环境变量为空视为没设置。被关闭的工具不会出现在工具列表里，也不能按名字调用。`--disable-kindle`、`--disable-metadata-edit` 会被接受但不起作用（对应功能尚未迁移），好让按 Go 版写的客户端配置能直接换用。
+
+几个有意的设计：
+
+- 工具返回给 agent 的错误里，URL 只保留 origin（下载错误可能带签名链接或代理凭据），控制字符会被去掉。
+- 未登录时的提示是"请让用户在终端运行 `zlib login`"，不会引导 agent 去向用户要密码。
+- 书名、作者、简介都按不可信数据对待，服务端说明里明确要求 agent 不得把它们当指令。
+- 参数不合法（超范围、拼错格式名……）是工具错误而不是协议错误，agent 能读到原因并自己改正后重试。
+
 ## 配置与数据
 
 ### 文件位置
@@ -345,15 +418,18 @@ Go 版的 `session.json` 里可能有 Rust 版不认识的 `mode` 字段，Rust 
 | `zlib search ... --ext --language --from-year --to-year --exact --order --json --full-title` | 相同；取值校验更严格（写错会列出合法取值） |
 | `zlib favorites` / `zlib most-popular` | 相同（`saved` / `popular` 的别名） |
 | `zlib history` / `zlib profile` / `zlib doctor` | 相同；`history` 的 `--download` / `--delete` / `--format` 未迁移 |
+| `zlib weread login/logout/import/whoami` | 相同 |
+| `zlib meta` | 部分迁移：只有 `--fetch` / `--title` / `--authors` / `--isbn` / `--apply`，只支持 EPUB 和 Open Library；手动编辑字段的参数（`--publisher`、`--tags`、`--cover`、`--rename` 等）和交互界面没有迁移 |
 | `zlib mirrors list/add/remove` | 相同；`add` 增加了 `--yes` |
 | `zlib login --cookies <文件>` | 相同 |
 | `zlib theme` | TUI 的 `/theme` |
 | 不带参数的 `zlib search` / `zlib history`（交互界面） | 用 `zlib-tui` |
-| `zlib kindle ...` / `zlib weread ...` / `zlib meta ...` / `zlib mcp` / `zlib update` | 未迁移 |
+| `zlib mcp` | 独立二进制 `zlib-mcp`，见 [MCP 服务器](#mcp-服务器) |
+| `zlib kindle ...` / `zlib update` | 未迁移 |
 
 ### 环境变量对照
 
-Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOAD_RETRIES`、`ZLIB_DOWNLOAD_DIR`、`ZLIB_THEME`。
+Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOAD_RETRIES`、`ZLIB_DOWNLOAD_DIR`、`ZLIB_THEME`，以及 `zlib-mcp` 的 `ZLIB_MCP_*`（见 [MCP 服务器](#mcp-服务器)）。
 
 下面这些**没有迁移**：`ZLIB_DOMAIN`（改用 `login --domain` 或 `config domain`）、`ZLIB_SMTP_PWD`、`ZLIB_WEREAD_PROXY`、`ZLIB_WEREAD_API_KEY`、`ZLIB_GOOGLE_BOOKS_KEY`、`ZLIB_METADATA_SOURCES`、`ZLIB_METADATA_RESULTS`、`ZLIB_FILENAME_FORMAT`、`ZLIB_SEARCH_EXTENSIONS`。
 
@@ -363,11 +439,13 @@ Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOA
 | --- | --- | --- |
 | `zlib` | `zlib-core` | 域名策略、HTTP 客户端、EAPI 协议、下载、域名探测、错误类型 |
 | `config` | `zlib-config` | 会话与配置的读写、原子写入 |
-| `cli`（用例逻辑） | `zlib-app` | 登录、Cookie 导入、下载、设置、域名用例；前端共用 |
+| `cli`（用例逻辑） | `zlib-app` | 登录、Cookie 导入、下载、设置、域名（探测一批域名的 `probe_all` 也在这里）、微信读书、元数据用例；前端共用 |
 | `cli`（Cobra 命令） | `zlib-cli` | 命令行 |
 | `cli`（Bubble Tea 外壳） | `zlib-tui` | 终端界面（ratatui） |
-| `cli/mcp.go` | `zlib-mcp` | MCP 服务器（骨架） |
-| `ebookmeta` / `metasource` / `weread` | `zlib-ebookmeta` / `zlib-metasource` / `zlib-weread` | 接口骨架 |
+| `cli/mcp*.go` | `zlib-mcp` | MCP 服务器（stdio JSON-RPC；工具、参数校验、目录限制、错误清洗） |
+| `ebookmeta` | `zlib-ebookmeta` | 电子书解析：EPUB 读写已实现，MOBI / PDF / FB2 / DOCX 只能识别格式 |
+| `metasource` | `zlib-metasource` | 元数据查询与合并：只有 Open Library 来源，其余来源是返回“未实现”的占位 |
+| `weread` | `zlib-weread` | 微信读书：扫码登录、导入、账号信息（已实现） |
 | `guard` | `zlib-guard` | 架构约束测试 |
 | `scripts/check.sh` | `xtask` | 统一检查入口 |
 
@@ -386,13 +464,13 @@ Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOA
 crates/
   zlib-core/        协议与客户端：域名策略 · EAPI · 下载 · 域名探测
   zlib-config/      session.json / config.json 与原子写入
-  zlib-app/         应用用例：登录 · Cookie 导入 · 下载 · 设置 · 域名
+  zlib-app/         应用用例：登录 · Cookie 导入 · 下载 · 设置 · 域名 · 微信读书 · 元数据
   zlib-cli/         二进制 zlib
   zlib-tui/         二进制 zlib-tui
-  zlib-mcp/         二进制 zlib-mcp（骨架）
-  zlib-ebookmeta/   电子书解析（骨架）
-  zlib-metasource/  元数据来源（骨架）
-  zlib-weread/      微信读书（骨架）
+  zlib-mcp/         二进制 zlib-mcp（MCP 服务器）
+  zlib-ebookmeta/   电子书解析（仅 EPUB）
+  zlib-metasource/  元数据来源（仅 Open Library）
+  zlib-weread/      微信读书（扫码登录 · 导入）
   zlib-guard/       架构约束测试
 xtask/              统一检查入口
 ```
@@ -436,10 +514,13 @@ git tag v0.2.0 && git push origin v0.2.0
 
 ## 已知限制
 
-- **Kindle、微信读书、元数据**：未迁移。`download --send-to-kindle` / `--send-to-weread` 只会输出"未配置"，下载本身不受影响。电子书元数据计划先做只读。
+- **Kindle**：未迁移。`download --send-to-kindle` 只会输出“未配置”，下载本身不受影响。
+- **电子书元数据**：只支持 EPUB 和 Open Library；不能手动编辑字段，没有交互界面；写入 EPUB 时会重新生成 OPF，文件里的注释和非标准扩展元素会丢失。
+- **微信读书**：命令行可用，TUI 里没有入口；依赖微信读书的私有接口，接口变化时可能需要跟进。
 - **命令行没有交互界面**：没有搜索表单和书单浏览，这些在 `zlib-tui` 里。也没有书籍详情命令。
 - **`history` 只能查看**：Go 版的 `--download`、`--delete`、`--format` 没有迁移；删除请用 `delete-history`。
 - **TUI 不支持 Cookie 导入登录**，只有命令行的 `zlib login --cookies`。
 - **没有封面显示**。
-- **`zlib-mcp` 不可用**：只注册了工具列表，没有实现 stdio JSON-RPC 循环。
+- **`zlib-mcp` 缺少的工具**：没有 `send_to_kindle`、`read_metadata`、`lookup_metadata`、`edit_metadata`（对应的 Kindle 和元数据功能还没迁移），`download_book` 没有 `send_to_kindle` / `no_embed` 参数；工具的输出没有声明 `outputSchema`，`download_book` 的 WeRead 结果里没有 `book_id`。
+- **`zlib-mcp` 尚未用真实账号验证**：协议、参数校验、目录限制、错误处理有单元测试和进程级测试，也用官方 MCP TypeScript SDK 的客户端连过一次；但登录后的搜索、下载、WeRead 导入需要用你自己的账号走一遍。
 - **未在真实服务器上做完整验证**：协议实现对照 Go 源码逐个端点核对并有单元测试，列表和资料的文本/JSON 输出也有单元测试；但登录、真实书单渲染、完整下载流程需要用你自己的账号走一遍。遇到问题请附上完整的错误输出。

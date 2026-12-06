@@ -10,13 +10,27 @@ name = "zlib-mcp"
 path = "src/main.rs"
 
 [dependencies]
-# zlib-core 目前没有被直接引用（只通过 zlib-app 间接使用）；实现真实的
-# stdio JSON-RPC 循环、把 search_books/get_book/download_book 工具路由到
-# 具体的 Client 方法时会需要它的类型（Book/SearchResult/...），到时候加回来。
+# 业务用例：登录态加载、下载、WeRead 导入、域名探测、设置。MCP 只通过它们
+# 触达 Z-Library，不自己拼 HTTP 请求（和 cli/tui 两个前端一样）。
 zlib-app = { workspace = true }
-tokio = { workspace = true }
-serde = { workspace = true }
+# 工具输出要直接用领域类型（Book / UserProfile / SearchOptions / ClientError …）。
+zlib-core = { workspace = true }
+# 只为了在 `format_error` 里按 `WeReadError` 的具体变体给出下一步提示。
+zlib-weread = { workspace = true }
+# io-std：stdin/stdout 的异步句柄；workspace 的共享特性集里没有它，只在需要的 crate 里追加。
+tokio = { workspace = true, features = ["io-std"] }
+# `catch_unwind`：某个工具实现 panic 时仍然要回一个 JSON-RPC 错误，
+# 否则客户端会一直等一个永远不来的响应。
+futures = { workspace = true }
 serde_json = { workspace = true }
-anyhow = { workspace = true }
+clap = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+# 错误文本里的 URL 只保留 origin（下载错误可能带签名链接或代理凭据）。
+regex = { workspace = true }
+url = { workspace = true }
+# `~` 展开。
+dirs = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
