@@ -19,7 +19,7 @@ members = [
 # 避免 Go 版本里 14 条架构规则要靠独立 guard 包+测试巡检；凡是能用 lint 表达的规则，
 # 在 Rust 里直接提升为编译期/clippy 检查项。
 [workspace.package]
-version = "0.2.0"
+version = "0.2.2"
 edition = "2024"
 license = "MIT"
 
