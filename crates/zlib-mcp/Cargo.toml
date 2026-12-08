@@ -1,13 +1,9 @@
 [package]
 name = "zlib-mcp"
-description = "MCP server over stdio — depends only on zlib-app, never on zlib-cli"
+description = "MCP server over stdio (library) — depends only on zlib-app, never on another frontend; assembled into the `zlib` binary by crates/zlib"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-
-[[bin]]
-name = "zlib-mcp"
-path = "src/main.rs"
 
 [dependencies]
 # 业务用例：登录态加载、下载、WeRead 导入、域名探测、设置。MCP 只通过它们

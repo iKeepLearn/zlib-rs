@@ -15,10 +15,11 @@ use std::time::Instant;
 use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui_image::protocol::Protocol;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
 use zlib_app::{AppError, DownloadOutcome};
-use zlib_core::{Book, Client, DomainCheck, UserProfile};
+use zlib_core::{Book, Client, CoverError, DomainCheck, UserProfile};
 
 use crate::theme::Theme;
 
@@ -60,6 +61,11 @@ pub enum TaskMsg {
     Detail {
         key: String,
         result: Result<Box<Book>, Err>,
+    },
+    /// 一张封面加载完成。成功时已经编码好，渲染时可以直接画（见 `cover.rs`）。
+    Cover {
+        url: String,
+        result: Result<Box<Protocol>, CoverError>,
     },
     Profile(Result<UserProfile, Err>),
     Progress {
@@ -191,6 +197,12 @@ pub trait Page {
     /// 页面被弹出/替换时调用：中止仍在运行的后台任务。
     fn on_close(&mut self) {}
     fn render(&self, f: &mut Frame, area: Rect, th: &Theme);
+    /// 在所有页面和叠层都画完之后，往终端里画图片（封面）。默认什么都不画。
+    ///
+    /// 不能和文字一起放在 `render` 里：终端图片协议的图像不会被"变暗"，也可能穿透后面画的
+    /// 对话框。所以外壳只在这一页是栈顶、且没有叠层和命令面板时才调用它；有叠层时图片根本
+    /// 不画，`render` 留下的占位空白就是它此刻的样子。
+    fn render_images(&self, _f: &mut Frame, _area: Rect) {}
     /// 对话框类页面：渲染时先画下面的页面（变暗），再画自己。
     fn overlay(&self) -> bool {
         false

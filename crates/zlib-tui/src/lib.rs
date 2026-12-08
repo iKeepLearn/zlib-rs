@@ -1,4 +1,4 @@
-//! zlib-tui：终端界面。
+//! 终端界面（库）。可执行文件是 `crates/zlib` 里的 `zlib`，用 `zlib tui` 启动。
 //!
 //! 启动流程：先尝试从磁盘恢复会话——有会话直接进入首页，没有就打开登录表单。
 //! 事件来自三个源，汇合到同一个通道：终端输入（独立线程，因为 `crossterm::event::read`
@@ -6,6 +6,7 @@
 //! 渲染是纯函数 `App::render(&self, frame)`，所以每处理完一批事件整屏重画一次即可。
 
 mod app;
+mod cover;
 mod home;
 mod input;
 mod keys;
@@ -85,16 +86,12 @@ fn spawn_ticker(tx: UnboundedSender<Event>) {
     });
 }
 
-fn main() -> Result<()> {
-    let runtime = tokio::runtime::Runtime::new()?;
-    let result = runtime.block_on(async_main());
-    // 不等仍在进行的阻塞任务：被中止的域名探测里，DNS 解析线程无法被取消，
-    // 而 tokio 默认会在运行时 drop 时无限等待它们——DNS 慢时 Ctrl+C 之后进程会“卡住”。
-    runtime.shutdown_timeout(Duration::from_millis(250));
-    result
-}
-
-async fn async_main() -> Result<()> {
+/// 运行终端界面直到用户退出。出错时终端已经还原，调用方只需要打印错误。
+///
+/// 运行时由调用方（启动器）创建。注意启动器必须在结束时用 `Runtime::shutdown_timeout`
+/// 而不是直接 drop：被中止的域名探测里，DNS 解析线程无法被取消，tokio 默认在运行时 drop
+/// 时无限等待它们——DNS 慢时按 Ctrl+C 之后进程会"卡住"。
+pub async fn run() -> Result<()> {
     // 没有会话（或会话域名不再被信任）时得到 None，由 App 打开登录表单。
     let client = LoginService::load_client().await.ok().map(Arc::new);
     let theme = SettingsService::theme();
@@ -107,16 +104,20 @@ async fn async_main() -> Result<()> {
     }));
 
     let mut terminal = setup_terminal()?;
-    let result = run(&mut terminal, client, theme).await;
+    let result = event_loop(&mut terminal, client, theme).await;
     restore_terminal();
     result
 }
 
-async fn run(
+async fn event_loop(
     terminal: &mut Term,
     client: Option<Arc<zlib_core::Client>>,
     theme: Option<String>,
 ) -> Result<()> {
+    // 探测终端支持的图片协议要向终端发查询、再从 stdin 读回应，所以必须在输入线程启动
+    // 之前做（两边抢 stdin 会读到乱码）；此时已经进入原始模式和备用屏幕。
+    cover::init();
+
     let (tx, mut rx) = unbounded_channel();
     spawn_input_thread(tx.clone());
     spawn_ticker(tx.clone());

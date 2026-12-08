@@ -21,6 +21,7 @@ use tokio::task::AbortHandle;
 use zlib_app::AppError;
 use zlib_core::{Book, Client, DownloadHistoryItem, SearchOptions};
 
+use crate::cover::{self, CARD_INDENT, CoverStore, Placeholder, Slot};
 use crate::keys;
 use crate::netfail;
 use crate::page::{Action, BookPage, Cx, Entry, Err, Nav, Page, ScreenId, TaskMsg, new_id};
@@ -107,6 +108,8 @@ pub struct ListPage {
     tick: usize,
     size: (u16, u16),
     load_task: Option<AbortHandle>,
+    /// 选中书籍卡片左侧的封面。终端不支持或窗口太小时不起作用（见 `cover.rs`）。
+    covers: CoverStore,
 }
 
 impl ListPage {
@@ -127,6 +130,7 @@ impl ListPage {
             tick: 0,
             size: (cx.width, cx.height),
             load_task: None,
+            covers: CoverStore::new(),
         };
         page.load(cx, 1);
         page
@@ -163,6 +167,79 @@ impl ListPage {
             merge_detail(&mut book, detail);
         }
         Some(book)
+    }
+
+    /// 第 `i` 本书的封面地址：列表数据为底，详情里非空的封面覆盖它（下载历史的列表项没有封面，
+    /// 要等详情回来才知道）。没有地址时返回 `None`。
+    fn cover_url(&self, i: usize) -> Option<String> {
+        let entry = self.entries.get(i)?;
+        let detailed = self
+            .details
+            .cache
+            .get(&entry.book.composite_id())
+            .map(|d| d.cover.as_str())
+            .filter(|c| !c.trim().is_empty());
+        let url = detailed.unwrap_or(entry.book.cover.as_str()).trim();
+        (!url.is_empty()).then(|| url.to_string())
+    }
+
+    /// 要预取的封面，按优先级排：选中的书最先，然后是它后一本、前一本、后两本、前两本……
+    /// 向下翻页是最常见的动作，所以同一距离上先取后面的。
+    fn cover_candidates(&self) -> Vec<Option<String>> {
+        let n = self.entries.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let cursor = self.cursor.min(n - 1);
+        let mut out = vec![self.cover_url(cursor)];
+        for distance in 1..=cover::PREFETCH_RADIUS {
+            if cursor + distance < n {
+                out.push(self.cover_url(cursor + distance));
+            }
+            if let Some(i) = cursor.checked_sub(distance) {
+                out.push(self.cover_url(i));
+            }
+        }
+        out
+    }
+
+    /// 这一轮要发起的封面请求。只做规划，不发请求（发请求需要异步运行时，规划本身可以直接测试）。
+    fn covers_to_fetch(&mut self) -> Vec<String> {
+        if !matches!(self.state, State::Ready) || !self.covers.active(self.size.0, self.size.1) {
+            return Vec::new();
+        }
+        let candidates = self.cover_candidates();
+        self.covers.plan(&candidates)
+    }
+
+    /// 选中书籍的封面槽位此刻该显示什么（图片本身由 `render_images` 另外画）。
+    fn cover_placeholder(&self) -> Placeholder {
+        let Some(url) = self.cover_url(self.cursor) else {
+            // 没有封面地址：详情还没回来之前不能下结论（下载历史的条目要靠详情才有封面），
+            // 回来了仍然没有才是"没有封面"。
+            let settled = self.selected_ref().is_some_and(|r| {
+                self.details.cache.contains_key(&r) || self.details.failed.contains(&r)
+            });
+            return if settled {
+                Placeholder::Missing
+            } else {
+                Placeholder::Loading { tick: self.tick }
+            };
+        };
+        match self.covers.slot(&url) {
+            Some(Slot::Ready(_)) => Placeholder::Blank,
+            Some(Slot::Failed) => Placeholder::Unavailable,
+            Some(Slot::Loading) | None => Placeholder::Loading { tick: self.tick },
+        }
+    }
+
+    /// 卡片文字要给封面让出多少列。
+    fn card_indent(&self, area: Rect) -> usize {
+        if self.covers.active(area.width, area.height) {
+            CARD_INDENT
+        } else {
+            0
+        }
     }
 
     fn schedule_detail(&mut self) {
@@ -452,9 +529,23 @@ pub fn column_widths(
 }
 
 /// 选中书籍的卡片：恰好 `card_rows` 行（含边框）。每本书保留同样的空间，选中项变化时列表不会跳动。
+#[cfg(test)]
 pub fn card_lines(book: &Book, width: usize, height: u16, th: &Theme) -> Vec<Line<'static>> {
+    card_lines_indented(book, width, height, th, 0)
+}
+
+/// 和 [`card_lines`] 相同，但每行文字左边多留 `indent` 列空白，给封面让位。
+/// `indent` 为 0 时输出与不带封面的卡片逐字符一致。
+pub fn card_lines_indented(
+    book: &Book,
+    width: usize,
+    height: u16,
+    th: &Theme,
+    indent: usize,
+) -> Vec<Line<'static>> {
     let rows = card_rows(width as u16, height);
-    let inner = width.saturating_sub(6).max(1);
+    // 文字可用宽度要同时扣掉边框、内边距和封面让出的列。
+    let inner = width.saturating_sub(6 + indent).max(1);
     let accent = bold(th.accent);
     let primary = fg(th.title);
     let muted = fg(th.muted);
@@ -598,12 +689,15 @@ pub fn card_lines(book: &Book, width: usize, height: u16, th: &Theme) -> Vec<Lin
         border,
     ))];
     for (n, (line, style)) in content.into_iter().enumerate() {
-        let body = text::pad(&format!(" {line}"), inside.saturating_sub(1));
+        let body = text::pad(
+            &format!(" {}{line}", " ".repeat(indent)),
+            inside.saturating_sub(1),
+        );
         let mut spans = vec![Span::styled("│", border)];
         if n == 3 && ext_len > 0 {
             // 前导空格 + 格式名 用格式色，其余用原样式。
-            let split: String = body.chars().take(1 + ext_len).collect();
-            let rest: String = body.chars().skip(1 + ext_len).collect();
+            let split: String = body.chars().take(1 + indent + ext_len).collect();
+            let rest: String = body.chars().skip(1 + indent + ext_len).collect();
             spans.push(Span::styled(split, ext_color));
             spans.push(Span::styled(rest, style));
         } else {
@@ -741,6 +835,15 @@ impl Page for ListPage {
                 }
             }
         }
+        // 封面预取：每个 tick 重新算一遍窗口，只会启动还没处理过的。光标连续移动时自然
+        // 合并成一次（和上面的详情防抖是同一个节奏）。
+        for url in self.covers_to_fetch() {
+            if let Some((picker, cache)) = self.covers.loader() {
+                let handle =
+                    cover::spawn_load(cx, self.id, self.client.clone(), picker, cache, url.clone());
+                self.covers.track(&url, handle);
+            }
+        }
         Nav::None
     }
 
@@ -772,6 +875,11 @@ impl Page for ListPage {
                         self.details.failed.insert(key);
                     }
                 }
+            }
+            TaskMsg::Cover { url, result } => {
+                // 选中的那张封面不会被淘汰：用户正盯着它看。
+                let keep = self.cover_url(self.cursor);
+                self.covers.finish(&url, result, keep.as_deref());
             }
             TaskMsg::Deleted(result) => {
                 self.deleting = false;
@@ -829,12 +937,14 @@ impl Page for ListPage {
         if let Some(h) = self.load_task.take() {
             h.abort();
         }
+        self.covers.abort_all();
     }
 
     fn render(&self, f: &mut Frame, area: Rect, th: &Theme) {
         widgets::paint_background(f, area, th);
         let (w, h) = (area.width as usize, area.height);
         let muted = fg(th.muted);
+        let indent = self.card_indent(area);
         if area.width < 30 || h < 14 {
             widgets::lines(
                 f,
@@ -927,7 +1037,7 @@ impl Page for ListPage {
                 };
                 lines.push(Line::from(Span::styled("Book details", bold(th.accent))));
                 lines.push(Line::raw(""));
-                lines.extend(card_lines(&book, w, h, th));
+                lines.extend(card_lines_indented(&book, w, h, th, indent));
                 let description = text::clean(&book.description);
                 if !description.is_empty() {
                     lines.push(Line::raw(""));
@@ -954,7 +1064,7 @@ impl Page for ListPage {
                     muted,
                 )));
                 if let Some(book) = self.selected_book() {
-                    lines.extend(card_lines(&book, w, h, th));
+                    lines.extend(card_lines_indented(&book, w, h, th, indent));
                 }
                 lines.push(Line::raw(""));
 
@@ -1021,6 +1131,22 @@ impl Page for ListPage {
             }
         }
         widgets::lines(f, area, lines);
+        // 封面槽位里的占位内容（转圈 / 无封面 / 空白）。卡片显示时才有槽位。
+        if indent > 0 && matches!(self.state, State::Ready) && self.selected_book().is_some() {
+            cover::render_placeholder(f, cover::slot_rect(area), &self.cover_placeholder(), th);
+        }
+    }
+
+    fn render_images(&self, f: &mut Frame, area: Rect) {
+        if !self.covers.active(area.width, area.height) || !matches!(self.state, State::Ready) {
+            return;
+        }
+        let Some(url) = self.cover_url(self.cursor) else {
+            return;
+        };
+        if let Some(Slot::Ready(protocol)) = self.covers.slot(&url) {
+            cover::render_image(f, cover::slot_rect(area), protocol);
+        }
     }
 }
 
@@ -1127,6 +1253,7 @@ mod tests {
             tick: 0,
             size,
             load_task: None,
+            covers: CoverStore::default(),
         }
     }
 
@@ -1668,5 +1795,330 @@ mod tests {
                 draw(w, h, |f| page.render(f, f.area(), &th));
             }
         }
+    }
+
+    // —— 封面 ——
+
+    use ratatui_image::picker::Picker;
+
+    /// 开着封面（半块字符）、每本书都有封面地址的页面。
+    fn covered(n: usize, size: (u16, u16)) -> ListPage {
+        let mut page = ready(Source::Favorites, n, size);
+        page.covers = CoverStore::with_picker(Some(Picker::halfblocks()));
+        for (i, e) in page.entries.iter_mut().enumerate() {
+            e.book.cover = format!("https://cdn.example/{i}.jpg");
+        }
+        page
+    }
+
+    fn cover_protocol() -> Box<ratatui_image::protocol::Protocol> {
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(40, 60, |x, y| {
+            image::Rgb([(x * 6) as u8, (y * 4) as u8, 200])
+        }));
+        Box::new(cover::build_protocol(&Picker::halfblocks(), img).unwrap())
+    }
+
+    fn url(i: usize) -> String {
+        format!("https://cdn.example/{i}.jpg")
+    }
+
+    /// 取屏幕上某行的第 `from..to` 列。
+    fn cols(out: &[String], row: usize, from: usize, to: usize) -> String {
+        out[row].chars().skip(from).take(to - from).collect()
+    }
+
+    /// 渲染并返回缓冲区；`images` 为真时在文字层之后再画图片层（外壳就是这个顺序）。
+    fn paint(page: &ListPage, w: u16, h: u16, images: bool) -> ratatui::buffer::Buffer {
+        let th = th();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        terminal
+            .draw(|f| {
+                page.render(f, f.area(), &th);
+                if images {
+                    page.render_images(f, f.area());
+                }
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    /// 图片层相对于只有文字层多画了哪些格子，返回 `(槽位内, 槽位外)` 的数量。
+    ///
+    /// 不能直接数"有颜色的格子"：页面会给整屏铺背景色。比较有无图片层两次渲染的差异，
+    /// 才是图片层本身画了什么；槽位外的数量必须是 0，图片不能画出界。
+    fn image_cells(page: &ListPage, w: u16, h: u16) -> (usize, usize) {
+        let (plain, with) = (paint(page, w, h, false), paint(page, w, h, true));
+        let slot = cover::slot_rect(with.area);
+        let (mut inside, mut outside) = (0, 0);
+        for y in 0..h {
+            for x in 0..w {
+                if plain[(x, y)] != with[(x, y)] {
+                    if x >= slot.x && x < slot.right() && y >= slot.y && y < slot.bottom() {
+                        inside += 1;
+                    } else {
+                        outside += 1;
+                    }
+                }
+            }
+        }
+        (inside, outside)
+    }
+
+    #[test]
+    fn without_a_picker_the_page_looks_exactly_as_before() {
+        // 默认（没有终端图形能力）：卡片文字从第 2 列开始，没有任何封面槽位。
+        let page = ready(Source::Favorites, 3, (120, 30));
+        let out = draw(120, 30, |f| page.render(f, f.area(), &th()));
+        assert_eq!(cols(&out, 3, 2, 15), "Book number 0");
+        assert!(
+            !out.iter()
+                .any(|l| l.contains("No cover") || l.contains("Unavailable"))
+        );
+        assert!(page.covers.slot(&url(0)).is_none());
+    }
+
+    #[test]
+    fn with_covers_the_card_text_starts_after_the_slot_and_the_list_keeps_its_rows() {
+        let page = covered(60, (120, 30));
+        let out = draw(120, 30, |f| page.render(f, f.area(), &th()));
+        // 槽位占第 2..=19 列，第 20 列是间隔，文字从第 21 列开始。
+        assert_eq!(cols(&out, 3, 21, 34), "Book number 0");
+        // 卡片没有变高：列表可见行数和不带封面时一样。
+        let numbered = out
+            .iter()
+            .filter(|l| {
+                l.trim_start_matches(['>', ' '])
+                    .starts_with(|c: char| c.is_ascii_digit())
+            })
+            .count();
+        assert_eq!(numbered, feed_rows(120, 30));
+    }
+
+    #[test]
+    fn card_text_never_overflows_the_width_when_indented() {
+        let th = th();
+        let mut b = book(1);
+        b.name = "一本非常非常长的中文书名".repeat(8);
+        b.publisher = "出版社".repeat(20);
+        for width in [100usize, 120, 200] {
+            for line in card_lines_indented(&b, width, 30, &th, CARD_INDENT) {
+                let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+                assert_eq!(text::width(&text), width, "{width}: {text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_zero_indent_card_is_identical_to_the_plain_card() {
+        let th = th();
+        let flat = |lines: Vec<Line<'static>>| -> Vec<String> {
+            lines
+                .iter()
+                .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+                .collect()
+        };
+        let b = book(2);
+        assert_eq!(
+            flat(card_lines(&b, 100, 30, &th)),
+            flat(card_lines_indented(&b, 100, 30, &th, 0))
+        );
+    }
+
+    #[test]
+    fn the_format_label_keeps_its_colour_when_the_card_is_indented() {
+        let th = th();
+        let lines = card_lines_indented(&book(1), 120, 30, &th, CARD_INDENT);
+        // 文件信息是第 4 行内容：边框 + 4 行 = 下标 4。第二段是"前导空格 + 缩进 + 格式名"。
+        let split = lines[4].spans[1].content.to_string();
+        assert_eq!(split, format!(" {}EPUB", " ".repeat(CARD_INDENT)));
+        assert_eq!(lines[4].spans[1].style, fg(th.ext_color("epub")));
+    }
+
+    #[test]
+    fn the_slot_goes_from_spinner_to_image_to_failure() {
+        let mut page = covered(3, (120, 30));
+        let th = th();
+
+        // 1. 还没结果：转圈。
+        let out = draw(120, 30, |f| page.render(f, f.area(), &th));
+        assert!(out[7].contains(widgets::spinner(page.tick)), "{:?}", out[7]);
+        assert_eq!(image_cells(&page, 120, 30), (0, 0), "nothing to draw yet");
+
+        // 2. 图片就绪：文字层只留空白，图片层画出来，而且只画在槽位里。
+        page.covers.plan(&page.cover_candidates());
+        page.covers
+            .finish(&url(0), Ok(cover_protocol()), Some(&url(0)));
+        let out = draw(120, 30, |f| page.render(f, f.area(), &th));
+        assert!(!out[7].contains(widgets::spinner(page.tick)));
+        assert!(
+            cols(&out, 7, 2, 20).trim().is_empty(),
+            "blank under the image: {:?}",
+            out[7]
+        );
+        let (inside, outside) = image_cells(&page, 120, 30);
+        assert!(inside > 0, "the image must be drawn");
+        assert_eq!(outside, 0, "the image must stay inside the slot");
+
+        // 3. 失败：标签，没有图片。
+        page.covers.finish(
+            &url(0),
+            Err(zlib_core::CoverError::Unavailable),
+            Some(&url(0)),
+        );
+        let out = draw(120, 30, |f| page.render(f, f.area(), &th));
+        assert!(out[7].contains("Unavailable"), "{:?}", out[7]);
+        assert_eq!(image_cells(&page, 120, 30), (0, 0));
+    }
+
+    #[test]
+    fn a_book_with_no_cover_says_so_only_after_its_details_have_settled() {
+        let mut page = covered(3, (120, 30));
+        let th = th();
+        page.entries[0].book.cover.clear();
+        let key = page.entries[0].book.composite_id();
+
+        // 详情还没回来：下载历史这类列表项本来就没有封面地址，现在不能下结论。
+        let out = draw(120, 30, |f| page.render(f, f.area(), &th));
+        assert!(out[7].contains(widgets::spinner(page.tick)), "{:?}", out[7]);
+
+        // 详情回来了仍然没有封面（或详情失败了）：才是"没有封面"。
+        page.details.failed.insert(key);
+        let out = draw(120, 30, |f| page.render(f, f.area(), &th));
+        assert!(out[7].contains("No cover"), "{:?}", out[7]);
+    }
+
+    #[test]
+    fn no_slot_is_drawn_when_the_window_is_too_small_even_if_covers_are_on() {
+        for (w, h) in [(99u16, 30u16), (100, 19), (80, 24)] {
+            let page = covered(3, (w, h));
+            let out = draw(w, h, |f| page.render(f, f.area(), &th()));
+            assert_eq!(cols(&out, 3, 2, 15), "Book number 0", "{w}x{h}");
+            assert!(!out.iter().any(|l| l.contains("No cover")), "{w}x{h}");
+            assert_eq!(image_cells(&page, w, h), (0, 0), "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_detail_view_shows_the_cover_in_the_same_place() {
+        let mut page = covered(3, (120, 30));
+        page.detail_open = true;
+        let out = draw(120, 30, |f| page.render(f, f.area(), &th()));
+        // 详情页的卡片位置和列表页相同（标题 + 空行之后），槽位也在同一处。
+        assert_eq!(cols(&out, 3, 21, 34), "Book number 0");
+        assert!(out[7].contains(widgets::spinner(page.tick)));
+    }
+
+    // —— 封面预取 ——
+
+    #[test]
+    fn prefetch_order_is_the_selected_book_then_alternating_neighbours() {
+        let mut page = covered(30, (120, 30));
+        page.cursor = 10;
+        let order: Vec<String> = page.cover_candidates().into_iter().flatten().collect();
+        let expected: Vec<String> = [10, 11, 9, 12, 8, 13, 7, 14, 6]
+            .into_iter()
+            .map(url)
+            .collect();
+        assert_eq!(order, expected);
+    }
+
+    #[test]
+    fn prefetch_is_clamped_at_both_ends_of_the_list() {
+        let mut page = covered(3, (120, 30));
+        page.cursor = 0;
+        let order: Vec<String> = page.cover_candidates().into_iter().flatten().collect();
+        assert_eq!(order, [url(0), url(1), url(2)]);
+        page.cursor = 2;
+        let order: Vec<String> = page.cover_candidates().into_iter().flatten().collect();
+        assert_eq!(order, [url(2), url(1), url(0)]);
+    }
+
+    #[test]
+    fn the_first_plan_respects_the_concurrency_limit_and_the_selected_book_goes_first() {
+        let mut page = covered(30, (120, 30));
+        page.cursor = 10;
+        let started = page.covers_to_fetch();
+        assert_eq!(started.len(), 8, "{started:?}");
+        assert_eq!(started[0], url(10));
+        // 窗口里有 9 本，上限 8：最远的那本这一轮排不上。
+        assert!(!started.contains(&url(6)));
+        // 同一个窗口再规划（每个 tick 都会）：已在加载的不重复发起。
+        assert!(page.covers_to_fetch().is_empty());
+    }
+
+    #[test]
+    fn moving_the_cursor_requests_only_the_book_that_just_entered_the_window() {
+        let mut page = covered(20, (120, 30));
+        assert_eq!(page.covers_to_fetch().len(), 5); // 0..=4
+        page.move_cursor(1);
+        // 窗口变成 0..=5：只有第 5 本是新的。
+        assert_eq!(page.covers_to_fetch(), [url(5)]);
+    }
+
+    #[test]
+    fn nothing_is_requested_while_the_page_is_not_ready_or_covers_are_off() {
+        let mut loading = covered(5, (120, 30));
+        loading.state = State::Loading;
+        assert!(loading.covers_to_fetch().is_empty());
+
+        // 终端没有图形能力（或用户关了封面）：一个请求都不发。
+        let mut off = ready(Source::Favorites, 5, (120, 30));
+        for (i, e) in off.entries.iter_mut().enumerate() {
+            e.book.cover = url(i);
+        }
+        assert!(off.covers_to_fetch().is_empty());
+
+        // 窗口太小：同样不发请求（也就不会白白消耗流量）。
+        let mut small = covered(5, (99, 30));
+        assert!(small.covers_to_fetch().is_empty());
+    }
+
+    #[test]
+    fn history_entries_get_their_cover_from_the_detail_response() {
+        let mut page = covered(3, (120, 30));
+        page.entries[0].book.cover.clear(); // 下载历史的列表项没有封面地址
+        assert_eq!(page.cover_url(0), None);
+        assert!(page.covers_to_fetch().iter().all(|u| *u != url(0)));
+
+        let key = page.entries[0].book.composite_id();
+        page.details.cache.insert(
+            key,
+            Book {
+                cover: "https://cdn.example/detail.jpg".into(),
+                ..Book::default()
+            },
+        );
+        // 详情里的封面覆盖列表里的（这里列表里本来是空的）。
+        assert_eq!(
+            page.cover_url(0).as_deref(),
+            Some("https://cdn.example/detail.jpg")
+        );
+        assert_eq!(page.covers_to_fetch()[0], "https://cdn.example/detail.jpg");
+    }
+
+    #[test]
+    fn a_cover_result_arriving_as_a_task_fills_the_slot() {
+        let mut page = covered(3, (120, 30));
+        page.covers.plan(&page.cover_candidates());
+        let nav = page.on_task(
+            TaskMsg::Cover {
+                url: url(0),
+                result: Ok(cover_protocol()),
+            },
+            &cx_sized(120, 30),
+        );
+        assert!(matches!(nav, Nav::None));
+        assert!(matches!(page.covers.slot(&url(0)), Some(Slot::Ready(_))));
+        assert!(matches!(page.cover_placeholder(), Placeholder::Blank));
+
+        page.on_task(
+            TaskMsg::Cover {
+                url: url(1),
+                result: Err(zlib_core::CoverError::BadImage),
+            },
+            &cx_sized(120, 30),
+        );
+        assert!(matches!(page.covers.slot(&url(1)), Some(Slot::Failed)));
     }
 }

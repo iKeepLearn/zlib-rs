@@ -1,8 +1,12 @@
-//! `zlib-mcp`：通过 stdio 提供 MCP 服务，给 Claude Code、Codex 这类 agent 用。
+//! MCP 服务器（库）：通过 stdio 提供 MCP 服务，给 Claude Code、Codex 这类 agent 用。
+//! 可执行文件是 `crates/zlib` 里的 `zlib`，用 `zlib mcp` 启动。
 //!
 //! 只依赖 `zlib-app`（和领域类型 `zlib-core`），**不依赖** `zlib-cli` / `zlib-tui`
 //! ——三个前端是兄弟关系，这由 `zlib-guard` 的架构测试强制。Go 版本里 MCP 直接复用
 //! CLI 包的内部函数，这里通过 `zlib-app` 的用例层把这层耦合切断了。
+//!
+//! **stdout 是协议通道**：从启动器进入这个库之前，进程不能向 stdout 写任何东西
+//! （所以启动器要先解析参数、再决定初始化哪套日志，见 `crates/zlib/src/main.rs`）。
 
 mod args;
 mod output;
@@ -10,18 +14,18 @@ mod policy;
 mod protocol;
 mod tools;
 
-use std::process::ExitCode;
+use std::fmt;
 
-use clap::Parser;
 use tracing::level_filters::LevelFilter;
 
 use crate::policy::{Policy, resolve_allowed_dir};
 
-/// 命令行参数。每个都可以用 `ZLIB_MCP_<参数名大写，横线换下划线>` 环境变量设置
+/// `zlib mcp` 的命令行参数。每个都可以用 `ZLIB_MCP_<参数名大写，横线换下划线>` 环境变量设置
 /// （例如 `ZLIB_MCP_READ_ONLY=1`），给只能配置环境变量、不能配置参数的客户端用。
-#[derive(Parser, Debug)]
-#[command(name = "zlib-mcp", version = zlib_core::VERSION, about = "Run a Model Context Protocol server over stdio for Z-Library")]
-struct Cli {
+///
+/// 用 `clap::Args` 而不是 `Parser`：它是被嵌进启动器命令树里的一个子命令，自己不解析 argv。
+#[derive(clap::Args, Debug)]
+pub struct McpArgs {
     /// Expose only read-only tools (disable download, history delete and WeRead import).
     #[arg(long)]
     read_only: bool,
@@ -79,7 +83,7 @@ impl Settings {
     ///
     /// `env` 作为参数传入而不是直接读 `std::env`：测试不用去改进程环境
     /// （edition 2024 里 `set_var` 是 unsafe，而且会和并行测试互相干扰）。
-    fn resolve(cli: &Cli, env: impl Fn(&str) -> Option<String>) -> Result<Settings, String> {
+    fn resolve(cli: &McpArgs, env: impl Fn(&str) -> Option<String>) -> Result<Settings, String> {
         let var = |flag: &str| -> Option<(String, String)> {
             let name = format!("ZLIB_MCP_{}", flag.to_ascii_uppercase().replace('-', "_"));
             let value = env(&name)?;
@@ -124,19 +128,49 @@ fn parse_log_level(raw: &str) -> Result<LevelFilter, String> {
     }
 }
 
-/// 启动前的所有"用户给错了"类问题。和运行期错误分开，退出码不同（2 / 1）。
-fn prepare() -> Result<Policy, String> {
-    let cli = Cli::parse();
-    let settings = Settings::resolve(&cli, |name| std::env::var(name).ok())?;
+/// 为什么失败。启动器据此决定退出码：用法错误是 2（和 clap 的参数错误一致），运行期错误是 1。
+#[derive(Debug)]
+pub enum RunError {
+    /// 启动前就发现用户给错了：环境变量写错、`--allowed-dir` 不存在、日志级别拼错……
+    Usage(String),
+    /// 服务过程中 stdio 读写失败。
+    Io(std::io::Error),
+}
+
+impl RunError {
+    /// 建议的进程退出码。
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            RunError::Usage(_) => 2,
+            RunError::Io(_) => 1,
+        }
+    }
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RunError::Usage(message) => f.write_str(message),
+            RunError::Io(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for RunError {}
+
+/// 启动前的所有"用户给错了"类问题，并初始化日志。
+fn prepare(args: &McpArgs) -> Result<Policy, String> {
+    let settings = Settings::resolve(args, |name| std::env::var(name).ok())?;
     let level = parse_log_level(&settings.log_level)?;
     let allowed_dir = resolve_allowed_dir(&settings.allowed_dir)?;
 
     // 日志只能写 stderr：stdout 是协议通道，多一个字节客户端就可能解析失败。
-    tracing_subscriber::fmt()
+    // `try_init`：已经有全局订阅者时（例如被别的程序嵌入）不 panic，沿用它。
+    let _ = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .with_max_level(level)
-        .init();
+        .try_init();
 
     Ok(Policy {
         read_only: settings.read_only,
@@ -147,38 +181,39 @@ fn prepare() -> Result<Policy, String> {
     })
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    let policy = match prepare() {
-        Ok(policy) => policy,
-        Err(message) => {
-            eprintln!("zlib-mcp: {message}");
-            return ExitCode::from(2);
-        }
-    };
+/// 在 stdin / stdout 上提供 MCP 服务，直到客户端关闭输入或收到 Ctrl-C。
+pub async fn run(args: McpArgs) -> Result<(), RunError> {
+    let policy = prepare(&args).map_err(RunError::Usage)?;
 
     tracing::info!(version = zlib_core::VERSION, "starting MCP server on stdio");
-    let served = tokio::select! {
-        result = protocol::serve(tokio::io::stdin(), tokio::io::stdout(), policy) => result,
+    tokio::select! {
+        result = protocol::serve(tokio::io::stdin(), tokio::io::stdout(), policy) => result.map_err(RunError::Io),
         // Ctrl-C / 终止信号：立刻退出，不等宽限期。
         _ = tokio::signal::ctrl_c() => Ok(()),
-    };
-    match served {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("zlib-mcp: {e}");
-            ExitCode::from(1)
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use std::collections::HashMap;
 
-    fn cli(args: &[&str]) -> Cli {
-        Cli::try_parse_from(std::iter::once("zlib-mcp").chain(args.iter().copied())).unwrap()
+    /// `McpArgs` 自己不能解析 argv（它是嵌进启动器命令树的 `Args`），测试里套一层 `Parser`。
+    #[derive(Parser)]
+    #[command(name = "zlib mcp")]
+    struct Wrapper {
+        #[command(flatten)]
+        args: McpArgs,
+    }
+
+    fn parse(args: &[&str]) -> Result<McpArgs, clap::Error> {
+        Wrapper::try_parse_from(std::iter::once("zlib mcp").chain(args.iter().copied()))
+            .map(|w| w.args)
+    }
+
+    fn cli(args: &[&str]) -> McpArgs {
+        parse(args).unwrap()
     }
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -283,15 +318,12 @@ mod tests {
     #[test]
     fn go_era_flags_for_unmigrated_features_are_still_accepted() {
         // 按 Go 版本写的客户端配置不能因为这两个参数而启动失败。
-        assert!(
-            Cli::try_parse_from(["zlib-mcp", "--disable-kindle", "--disable-metadata-edit"])
-                .is_ok()
-        );
+        assert!(parse(&["--disable-kindle", "--disable-metadata-edit"]).is_ok());
     }
 
     #[test]
     fn unknown_flags_are_still_rejected() {
-        assert!(Cli::try_parse_from(["zlib-mcp", "--no-such-flag"]).is_err());
+        assert!(parse(&["--no-such-flag"]).is_err());
     }
 
     #[test]
@@ -315,5 +347,23 @@ mod tests {
             assert_eq!(parse_bool(no), Some(false), "{no}");
         }
         assert_eq!(parse_bool("2"), None);
+    }
+
+    #[test]
+    fn usage_errors_exit_with_2_and_runtime_errors_with_1() {
+        // 和 clap 自己的参数错误同一个退出码（2），脚本可以统一按"用法错误"处理。
+        assert_eq!(RunError::Usage("bad".into()).exit_code(), 2);
+        assert_eq!(
+            RunError::Io(std::io::Error::other("pipe closed")).exit_code(),
+            1
+        );
+        assert_eq!(RunError::Usage("bad flag".into()).to_string(), "bad flag");
+    }
+
+    #[test]
+    fn a_bad_log_level_is_a_usage_error_before_anything_starts() {
+        // 参数本身就能触发用法错误，且发生在日志初始化和读 stdin 之前。
+        let err = prepare(&cli(&["--log-level", "loud"])).unwrap_err();
+        assert!(err.contains("--log-level"), "{err}");
     }
 }

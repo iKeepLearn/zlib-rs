@@ -33,7 +33,7 @@ env:
   CARGO_INCREMENTAL: 0
 
   # zlib-cli 的二进制名称是 zlib。
-  BINS: zlib zlib-tui zlib-mcp
+  BINS: zlib
 
 jobs:
   # --------------------------------------------------

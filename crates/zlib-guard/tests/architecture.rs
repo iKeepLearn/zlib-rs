@@ -158,6 +158,9 @@ fn test_zlib_core_has_no_forbidden_dependencies() {
 /// 架构分层检查：zlib-tui 和 zlib-mcp 不应该互相依赖，也不应该依赖 zlib-cli——
 /// 三个前端是兄弟关系，只共享 zlib-app。对应前面方案里强调的依赖图切断。
 ///
+/// 三个前端现在都是库，由启动器 crate `zlib` 组装成同一个二进制（`zlib tui` / `zlib mcp`）；
+/// 启动器是它们唯一的使用者，规则见下面的 `test_only_the_launcher_depends_on_frontends`。
+///
 /// 用 TOML 解析而不是整文件字符串匹配：每个前端 crate 的 `description`
 /// 字段里都写着类似"never on zlib-cli"的说明文字，如果直接对文件文本做
 /// `contains`，这句解释性文字本身就会把测试拖垮——这是本测试早期版本
@@ -175,6 +178,115 @@ fn test_frontends_do_not_depend_on_each_other() {
             assert!(
                 !declared.iter().any(|d| d == forbidden),
                 "{manifest_path} must not depend on {forbidden}; frontends must stay siblings"
+            );
+        }
+    }
+}
+
+/// 三个前端 crate（库）。只有启动器 `zlib` 可以依赖它们。
+const FRONTENDS: [&str; 3] = ["zlib-cli", "zlib-tui", "zlib-mcp"];
+
+/// 启动器规则之一：**除了启动器，没有任何 crate 可以依赖前端**。
+///
+/// 否则"前端之间互不依赖"可以被绕过去——比如 `zlib-app` 依赖 `zlib-tui` 来复用某个函数，
+/// 或者某个新 crate 依赖 `zlib-cli`，依赖方向就从"前端 → zlib-app"悄悄变成了环。
+/// 这条规则对 `crates/` 下**所有**其它 crate 逐个检查，新增 crate 时不需要回来改这个测试。
+#[test]
+fn test_only_the_launcher_depends_on_frontends() {
+    let mut checked = 0;
+    for entry in fs::read_dir("..").expect("crates directory must be readable") {
+        let dir = entry.expect("readable directory entry").path();
+        let manifest = dir.join("Cargo.toml");
+        let name = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        if !manifest.is_file() || name == "zlib" {
+            continue;
+        }
+        let declared = declared_dependency_names(manifest.to_str().unwrap());
+        for frontend in FRONTENDS {
+            assert!(
+                !declared.iter().any(|d| d == frontend),
+                "{name} must not depend on {frontend}; only the `zlib` launcher crate may depend on a frontend"
+            );
+        }
+        checked += 1;
+    }
+    // 防止目录结构变了之后这个测试什么都没检查却一直是绿的。
+    assert!(
+        checked >= 8,
+        "expected to check every crate under crates/, only checked {checked}"
+    );
+}
+
+/// 启动器规则之二：启动器**必须**依赖全部三个前端，且**不能**依赖业务层。
+///
+/// - 少了任何一个前端，对应的子命令就悄悄从二进制里消失了，而编译照样通过；
+/// - 启动器只是组装点：它依赖 `zlib-app` / `zlib-config` / `zlib-weread` 之类，说明业务逻辑
+///   正在漏进入口里。唯一允许的非前端内部依赖是 `zlib-core`（只为了拿版本常量）。
+#[test]
+fn test_the_launcher_assembles_all_frontends_and_holds_no_business_logic() {
+    let declared = declared_dependency_names("../zlib/Cargo.toml");
+    for frontend in FRONTENDS {
+        assert!(
+            declared.iter().any(|d| d == frontend),
+            "the launcher must depend on {frontend}, otherwise its subcommand is missing from the binary"
+        );
+    }
+    let allowed: Vec<&str> = FRONTENDS.iter().copied().chain(["zlib-core"]).collect();
+    for dep in declared.iter().filter(|d| d.starts_with("zlib")) {
+        assert!(
+            allowed.contains(&dep.as_str()),
+            "the launcher must not depend on {dep}: it only assembles frontends and contains no business logic"
+        );
+    }
+}
+
+/// 整个项目只有一个可执行文件 `zlib`，由启动器产生。
+///
+/// 前端 crate 如果又悄悄加回 `[[bin]]`（比如为了本地调试顺手加一个），发布流程里的
+/// `BINS`、README 里的"解压后只有一个 zlib"就会和实际产物对不上。
+#[test]
+fn test_zlib_is_the_only_binary() {
+    for entry in fs::read_dir("..").expect("crates directory must be readable") {
+        let dir = entry.expect("readable directory entry").path();
+        let manifest = dir.join("Cargo.toml");
+        let name = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        if !manifest.is_file() {
+            continue;
+        }
+        let text = fs::read_to_string(&manifest).expect("manifest readable");
+        let doc: toml::Value = toml::from_str(&text).expect("manifest parses");
+        let bins: Vec<String> = doc
+            .get("bin")
+            .and_then(|b| b.as_array())
+            .map(|bins| {
+                bins.iter()
+                    .filter_map(|b| b.get("name").and_then(|n| n.as_str()).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let has_main = dir.join("src/main.rs").is_file();
+        if name == "zlib" {
+            assert_eq!(
+                bins,
+                ["zlib"],
+                "the launcher must declare exactly the `zlib` binary"
+            );
+        } else {
+            assert!(
+                bins.is_empty(),
+                "{name} declares binaries {bins:?}; only the launcher builds executables"
+            );
+            assert!(
+                !has_main,
+                "{name} has a src/main.rs; library crates must use src/lib.rs"
             );
         }
     }

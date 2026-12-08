@@ -31,7 +31,7 @@ use crate::eapi::{
 use crate::errors::{ClientError, Result};
 use crate::model::{Book, DownloadHistoryResult, SearchResult, UserProfile};
 
-const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+pub(crate) const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_REDIRECTS: usize = 10;
 
@@ -55,6 +55,8 @@ struct SharedState {
 
 pub struct Client {
     http: HttpClient,
+    /// 封面专用：没有 Cookie 存储、校验重定向、拦截内网地址。见 `cover.rs`。
+    cover_http: HttpClient,
     domain: AllowedDomain,
     state: Arc<RwLock<SharedState>>,
     download_retries: u32,
@@ -118,9 +120,12 @@ impl ClientBuilder {
         }
 
         let http = builder.build().map_err(ClientError::network_from)?;
+        let cover_http = crate::cover::build_cover_http(self.proxy.as_deref())
+            .map_err(ClientError::network_from)?;
 
         Ok(Client {
             http,
+            cover_http,
             domain,
             state: Arc::new(RwLock::new(SharedState::default())),
             download_retries: self.download_retries,
@@ -135,6 +140,10 @@ impl Client {
 
     pub fn domain(&self) -> &str {
         self.domain.as_str()
+    }
+
+    pub(crate) fn cover_http(&self) -> &HttpClient {
+        &self.cover_http
     }
 
     pub async fn set_cookies(&self, cookies: HashMap<String, String>) {

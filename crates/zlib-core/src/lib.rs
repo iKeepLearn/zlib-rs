@@ -7,6 +7,7 @@
 
 pub mod client;
 pub mod constants;
+pub mod cover;
 pub mod domain_policy;
 pub mod eapi;
 pub mod errors;
@@ -16,6 +17,7 @@ pub mod probe;
 
 pub use client::{Client, ClientBuilder, DEFAULT_DOWNLOAD_RETRIES, DownloadResult};
 pub use constants::{Extension, Language, OrderOption, SearchOptions};
+pub use cover::{CoverError, MAX_COVER_BYTES};
 pub use domain_policy::{
     AllowedDomain, parse_allowed_domain, parse_mirror_origin, set_user_mirrors,
 };

@@ -1,10 +1,10 @@
-//! 入口。保持与 Go 版本 `cmd/zlib/main.go` 同样的"瘦入口"原则：
-//! 只做 tracing 初始化、解析参数、调用 run()、把错误翻译成退出码。
+//! 命令行前端（库）。可执行文件是 `crates/zlib` 里的 `zlib`，它把这里的命令、`zlib-tui`、
+//! `zlib-mcp` 组装成同一棵命令树：`zlib search …`、`zlib tui`、`zlib mcp`。
 //!
-//! 对应 Go 版本 guard 包里 "只有 Execute 可以调用 os.Exit" 的规则：
-//! 这里整个二进制 crate 里只有这一处 `std::process::exit`，可以在 CI 里用
-//! `clippy::disallowed_methods`（在本 crate 的 clippy.toml 里配置，禁止
-//! lib.rs/cli.rs 调用 process::exit）强制维持这一点。
+//! 这个 crate 只负责"命令行这一个前端"：命令定义与执行（`cli.rs`）、把错误翻译成人话
+//! （[`format_cli_error`]）、日志初始化（[`init_tracing`]）。**退出进程不在这里**——
+//! 对应 Go 版本"只有 Execute 可以调用 os.Exit"的规则，所有 crate 里只有启动器的
+//! `main.rs` 决定退出码（由 `zlib-guard` 扫描保证）。
 
 mod cli;
 mod ebookmeta;
@@ -14,21 +14,17 @@ mod prompt;
 mod spinner;
 mod weread;
 
-use clap::Parser;
+pub use cli::{Cli, Command, run, run_command};
 
-#[tokio::main]
-async fn main() {
+/// 初始化日志：级别由 `RUST_LOG` 决定，只写 stderr（stdout 留给命令的正常输出和 `--json`）。
+///
+/// 必须在**确定要执行命令行子命令之后**才调用，而不是进程一启动就调用：`zlib mcp` 的
+/// stdout 是协议通道、`zlib tui` 占着终端，它们有自己的日志设置，全局日志订阅者只能装一次。
+pub fn init_tracing() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_writer(std::io::stderr)
         .init();
-
-    let args = cli::Cli::parse();
-
-    if let Err(err) = cli::run(args).await {
-        eprintln!("✗ Error: {}", format_cli_error(&err));
-        std::process::exit(1);
-    }
 }
 
 /// 把顶层错误翻译成人性化文案。对应 Go 版本的 `formatCLIError`：一个
@@ -42,7 +38,7 @@ async fn main() {
 ///   等调用 `zlib-app` 用例的地方，包装的是 `zlib_app::AppError`
 ///   （其中可能内嵌一个 `ClientError`）。
 ///   两者都要检查，否则一半的调用路径永远走不到"建议换镜像"这条提示。
-fn format_cli_error(err: &anyhow::Error) -> String {
+pub fn format_cli_error(err: &anyhow::Error) -> String {
     if let Some(client_err) = err.downcast_ref::<zlib_core::ClientError>() {
         if client_err.suggests_doctor() {
             return format!("{client_err}. Run `zlib doctor` to find a reachable domain.");

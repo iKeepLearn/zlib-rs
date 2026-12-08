@@ -449,6 +449,12 @@ impl App {
             p.render(f, area, th);
         }
         self.render_notice(f, area, th);
+        // 图片最后画，并且只在没有任何东西盖在书单页上面时画（见 `Page::render_images`）。
+        if self.palette.is_none() {
+            if let Some(i) = base.filter(|i| i + 1 == self.stack.len()) {
+                self.stack[i].render_images(f, area);
+            }
+        }
     }
 
     /// 反馈消息叠画在标题行右端。
@@ -557,6 +563,35 @@ mod tests {
                 } else {
                     "BASE"
                 })],
+            );
+        }
+        fn opens_palette(&self) -> bool {
+            true
+        }
+    }
+
+    /// 只会在 `render_images` 里画一个标记的页面，用来验证外壳什么时候调用图片层。
+    struct ImageProbe {
+        id: ScreenId,
+    }
+    impl Page for ImageProbe {
+        fn id(&self) -> ScreenId {
+            self.id
+        }
+        fn on_key(&mut self, key: KeyEvent, _cx: &Cx) -> Nav {
+            match keys::name(&key).as_str() {
+                "esc" => Nav::Pop,
+                _ => Nav::None,
+            }
+        }
+        fn render(&self, f: &mut Frame, area: Rect, th: &Theme) {
+            widgets::paint_background(f, area, th);
+        }
+        fn render_images(&self, f: &mut Frame, area: Rect) {
+            widgets::lines(
+                f,
+                Rect::new(area.x, area.y + 2, area.width, 1),
+                vec![ratatui::text::Line::raw("IMAGE-LAYER")],
             );
         }
         fn opens_palette(&self) -> bool {
@@ -906,5 +941,52 @@ mod tests {
         }
         app.apply(Nav::error("a very long error message ".repeat(20)));
         draw(40, 10, |f| app.render(f));
+    }
+
+    // —— 图片层 ——
+
+    #[test]
+    fn the_image_layer_is_drawn_only_when_nothing_covers_the_page() {
+        let (mut app, _rx) = signed_in();
+        app.apply(Nav::Push(Box::new(ImageProbe { id: new_id() })));
+        assert!(
+            screen(&app).contains("IMAGE-LAYER"),
+            "page on top: image layer must draw"
+        );
+
+        // 对话框压在上面：终端图片不会被"变暗"，还可能穿透对话框，所以必须不画。
+        let (overlay, _log) = probe(true);
+        app.apply(Nav::Push(Box::new(overlay)));
+        assert!(
+            !screen(&app).contains("IMAGE-LAYER"),
+            "an overlay must hide the images"
+        );
+
+        app.apply(Nav::Pop);
+        assert!(
+            screen(&app).contains("IMAGE-LAYER"),
+            "images return once the overlay closes"
+        );
+    }
+
+    #[test]
+    fn the_image_layer_is_hidden_while_the_command_palette_is_open() {
+        let (mut app, _rx) = signed_in();
+        app.apply(Nav::Push(Box::new(ImageProbe { id: new_id() })));
+        // 书单类页面里命令面板由 Ctrl+K 打开（`/` 会交给页面自己处理）。
+        app.handle(Event::Key(ctrl('k')));
+        assert!(app.palette.is_some());
+        assert!(!screen(&app).contains("IMAGE-LAYER"));
+        press(&mut app, KeyCode::Esc);
+        assert!(screen(&app).contains("IMAGE-LAYER"));
+    }
+
+    #[test]
+    fn pages_that_draw_no_images_are_unaffected() {
+        // 默认的 `render_images` 什么都不画：原有页面的屏幕内容不应出现图片层的任何痕迹。
+        let (mut app, _rx) = signed_in();
+        let (base, _log) = probe(false);
+        app.apply(Nav::Push(Box::new(base)));
+        assert!(!screen(&app).contains("IMAGE-LAYER"));
     }
 }

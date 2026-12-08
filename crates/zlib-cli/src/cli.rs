@@ -4,7 +4,7 @@
 //! `zlib-app` 里的用例、把结果渲染成文本（渲染在 `output.rs`）。不出现业务编排逻辑
 //! （那些在 `zlib-app`），也不直接碰 `zlib-config`/`zlib-core` 的细节实现。
 //!
-//! 交互式界面（搜索表单、书单浏览）在 `zlib-tui`；这里的命令都是一次性的、可脚本化的，
+//! 交互式界面（搜索表单、书单浏览）在 `zlib-tui`（`zlib tui`）；这里的命令都是一次性的、可脚本化的，
 //! 带 `--json` 的命令输出与 Go 版本相同的 JSON 结构。`meta`/`weread` 两个命令是本地
 //! 电子书元数据查询/应用，以及微信读书登录与导入——它们没有 `--json` 输出，保持原样的
 //! 人类可读文本。
@@ -25,7 +25,7 @@ use crate::spinner::with_spinner;
 use crate::weread;
 
 #[derive(Parser)]
-#[command(name = "zlib", version = zlib_core::VERSION, about = "Search, download, and send Z-Library books to Kindle or WeRead; look up and edit e-book metadata. For the interactive interface run zlib-tui.")]
+#[command(name = "zlib", version = zlib_core::VERSION, about = "Search, download, and send Z-Library books to Kindle or WeRead; look up and edit e-book metadata. For the interactive interface run `zlib tui`.")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -256,7 +256,13 @@ fn print_list_footer(page: u32, total_pages: u32) {
 }
 
 pub async fn run(cli: Cli) -> Result<()> {
-    match cli.command {
+    run_command(cli.command).await
+}
+
+/// 执行一个命令。启动器 `zlib` 把本 crate 的 [`Command`] 和 `tui` / `mcp` 放进同一棵命令树，
+/// 解析在启动器里完成，所以这里直接收解析好的命令，而不是整个 [`Cli`]。
+pub async fn run_command(command: Command) -> Result<()> {
+    match command {
         Command::Login {
             email,
             password,

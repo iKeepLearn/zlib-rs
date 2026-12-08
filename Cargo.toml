@@ -6,6 +6,7 @@ members = [
     "crates/zlib-metasource",
     "crates/zlib-ebookmeta",
     "crates/zlib-weread",
+    "crates/zlib",
     "crates/zlib-app",
     "crates/zlib-cli",
     "crates/zlib-tui",
@@ -18,7 +19,7 @@ members = [
 # 避免 Go 版本里 14 条架构规则要靠独立 guard 包+测试巡检；凡是能用 lint 表达的规则，
 # 在 Rust 里直接提升为编译期/clippy 检查项。
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 
@@ -44,15 +45,18 @@ rpassword = "7"
 ratatui = "0.30"
 crossterm = "0.29"
 indicatif = "0.18"
+# 终端内显示图片（Kitty / iTerm2 / Sixel，不支持时退化为半块字符）。版本必须依赖同一个
+# ratatui 0.30.x，否则会出现两份互不兼容的 ratatui 类型。只开 crossterm 后端，
+# 图片格式由下面的 `image` 自己指定，不用它的 image-defaults（会拉进全部格式和并行解码）。
+ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
+# 封面解码。只开书籍封面实际会遇到的格式；解码的是不可信数据，格式越少攻击面越小。
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 
 # --- 日志 ---
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # --- 工具 ---
-# 注意：url / dirs / tempfile 是被实际代码使用的最小工具集。之前版本里
-# 声明过 regex / bytes / chrono 但没有任何源文件引用它们——清理掉，保持
-# "最小依赖"的 Rust 最佳实践，而不是照 Go 版本的 import 列表机械搬运。
 url = "2"
 dirs = "7"
 tempfile = "3"
@@ -69,6 +73,10 @@ zlib-metasource = { path = "crates/zlib-metasource" }
 zlib-ebookmeta = { path = "crates/zlib-ebookmeta" }
 zlib-weread = { path = "crates/zlib-weread" }
 zlib-app = { path = "crates/zlib-app" }
+# 三个前端（库）：只有启动器 `zlib` 会依赖它们，彼此之间互不依赖（见 zlib-guard）。
+zlib-cli = { path = "crates/zlib-cli" }
+zlib-tui = { path = "crates/zlib-tui" }
+zlib-mcp = { path = "crates/zlib-mcp" }
 
 [profile.release]
 opt-level = 3

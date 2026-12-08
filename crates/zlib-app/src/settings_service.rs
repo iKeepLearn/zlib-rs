@@ -17,12 +17,21 @@ pub const DEFAULT_DOMAIN: &str = "https://z-lib.gd";
 /// 这样临时覆盖不需要改动已保存的偏好。
 const THEME_ENV: &str = "ZLIB_THEME";
 const DOWNLOAD_DIR_ENV: &str = "ZLIB_DOWNLOAD_DIR";
+const COVERS_ENV: &str = "ZLIB_COVERS";
 
 fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name)
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+/// 解析 `ZLIB_COVERS`：只有明确写了"关"的值才关闭，其它（包括没设置、写错）都保持默认开启。
+fn covers_flag(value: Option<&str>) -> bool {
+    !matches!(
+        value.map(str::to_ascii_lowercase).as_deref(),
+        Some("off" | "0" | "false" | "no" | "none" | "disable" | "disabled")
+    )
 }
 
 fn invalid_input(message: impl Into<String>) -> AppError {
@@ -48,6 +57,14 @@ impl SettingsService {
 
     pub fn set_theme(name: &str) -> Result<()> {
         update_config(|c| c.theme = Some(name.to_string())).map_err(AppError::from)
+    }
+
+    /// 是否在终端界面里显示封面。默认开；`ZLIB_COVERS=off`（也接受 `0` / `false` / `no`）关闭。
+    ///
+    /// 封面会向第三方 CDN 发请求（每本书一张），而且部分终端不支持图片协议、只能退化成字符画，
+    /// 所以必须有一个明确的开关，用户不想要时能一句话关掉。
+    pub fn covers_enabled() -> bool {
+        covers_flag(env_nonempty(COVERS_ENV).as_deref())
     }
 
     /// 环境变量 `ZLIB_DOWNLOAD_DIR` 的值（若设置）。
@@ -203,5 +220,16 @@ mod tests {
         unsafe { std::env::set_var("ZLIB_TEST_BLANK_VALUE", " x ") };
         assert_eq!(env_nonempty("ZLIB_TEST_BLANK_VALUE").as_deref(), Some("x"));
         unsafe { std::env::remove_var("ZLIB_TEST_BLANK_VALUE") };
+    }
+
+    #[test]
+    fn covers_are_on_unless_explicitly_turned_off() {
+        assert!(covers_flag(None));
+        for on in ["on", "1", "true", "yes", "auto", "halfblocks", "garbage"] {
+            assert!(covers_flag(Some(on)), "{on} must not disable covers");
+        }
+        for off in ["off", "OFF", "Off", "0", "false", "No", "none", "disabled"] {
+            assert!(!covers_flag(Some(off)), "{off} must disable covers");
+        }
     }
 }

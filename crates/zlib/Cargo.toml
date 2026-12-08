@@ -1,0 +1,24 @@
+[package]
+name = "zlib"
+description = "The `zlib` binary: assembles the CLI, TUI and MCP frontends into one command tree. Contains no business logic."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zlib"
+path = "src/main.rs"
+
+[dependencies]
+# 三个前端（库）。**只有这个 crate 允许依赖它们**，它们彼此之间不能互相依赖（zlib-guard 强制）。
+zlib-cli = { workspace = true }
+zlib-tui = { workspace = true }
+zlib-mcp = { workspace = true }
+# 只为了 `--version` 用同一个版本常量。
+zlib-core = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+serde_json = { workspace = true }

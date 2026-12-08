@@ -4,9 +4,11 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 
 它不是逐行翻译：协议层（EAPI）按 Go 版源码逐个端点核对后重新实现，应用层、命令行、终端界面按 Rust 的惯用方式重新拆分。目前**搜索、浏览、下载等核心流程已经可用**，MCP 服务器和微信读书导入也已可用；Kindle 尚未迁移，电子书元数据只做了一部分（仅 EPUB、仅 Open Library），详见 [迁移状态](#迁移状态)。
 
-- `zlib` —— 命令行（登录、搜索与筛选、书单、下载、资料、域名检测、镜像与设置，大多支持 `--json`）
-- `zlib-tui` —— 终端界面（搜索表单、书单、详情、下载、资料、域名检测、主题）
-- `zlib-mcp` —— MCP 服务器（stdio，11 个工具：搜索、详情、书单、历史、资料、域名检测、下载、导入微信读书；详见 [MCP 服务器](#mcp-服务器)）
+只有一个可执行文件 `zlib`，三个前端都是它的子命令：
+
+- `zlib <命令>` —— 命令行（登录、搜索与筛选、书单、下载、资料、域名检测、镜像与设置，大多支持 `--json`）
+- `zlib tui` —— 终端界面（搜索表单、书单、详情、封面、下载、资料、域名检测、主题）
+- `zlib mcp` —— MCP 服务器（stdio，11 个工具：搜索、详情、书单、历史、资料、域名检测、下载、导入微信读书；详见 [MCP 服务器](#mcp-服务器)）
 
 ## 目录
 
@@ -26,7 +28,7 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 
 ✅ 已实现　🔶 部分实现　❌ 未实现
 
-| Go 版功能 | 命令行 `zlib` | 终端界面 `zlib-tui` | 说明 |
+| Go 版功能 | 命令行 `zlib` | 终端界面 `zlib tui` | 说明 |
 | --- | :---: | :---: | --- |
 | 邮箱密码登录 | ✅ | ✅ | 命令行不带参数时交互输入，密码不回显 |
 | 浏览器 Cookie 导入登录 | ✅ | ❌ | `zlib login --cookies <文件>` |
@@ -41,11 +43,11 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 | 代理 | ✅ | ✅ | 环境变量 `ZLIB_PROXY` |
 | `--json` 输出 | ✅ | – | 结构与 Go 版一致 |
 | 颜色主题 | – | ✅ | 20 个内置主题，实时预览 |
-| 封面显示 | – | ❌ | TUI 只显示文字卡片 |
+| 封面显示 | – | ✅ | 选中书籍卡片左侧；Kitty / iTerm2 / Sixel，不支持时退化为半块字符；`ZLIB_COVERS=off` 关闭；见 [封面](#封面) |
 | 发送到 Kindle | ❌ | ❌ | `--send-to-kindle` 目前总是提示"未配置" |
 | 导入微信读书 | ✅ | ❌ | `zlib weread login/logout/import/whoami` 和 `download --send-to-weread`；TUI 里没有入口 |
 | 电子书元数据（查询 / 编辑） | 🔶 | ❌ | `zlib meta` 只支持 EPUB，只有 Open Library 一个来源，只能“查询后套用候选”，不能手动改字段；MOBI / PDF / FB2 / DOCX 和 Google Books / Goodreads / 豆瓣 / 微信读书来源是占位 |
-| MCP 服务器 | ✅ | – | 独立二进制 `zlib-mcp`，11 个工具；没有 `send_to_kindle` / 元数据工具（对应功能还没迁移） |
+| MCP 服务器 | ✅ | – | `zlib mcp`，11 个工具；没有 `send_to_kindle` / 元数据工具（对应功能还没迁移） |
 | Agent 插件 / 站点 / 文档 | ❌ | – | Go 版的 `plugins/`、`packaging/mcpb`、`site/` 没有迁移 |
 | Homebrew / winget / 安装脚本 / `update` | ❌ | – | 目前只有 GitHub Release 二进制 |
 
@@ -53,7 +55,7 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 
 ### 下载二进制
 
-在 [Releases](../../releases) 下载对应平台的压缩包，解压后把 `zlib`、`zlib-tui` 放到 `PATH` 里。
+在 [Releases](../../releases) 下载对应平台的压缩包，解压后把 `zlib` 放到 `PATH` 里。
 
 | 平台 | 文件名中的 target |
 | --- | --- |
@@ -61,7 +63,7 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 | macOS Intel / Apple Silicon | `x86_64-apple-darwin` / `aarch64-apple-darwin` |
 | Windows x86_64 | `x86_64-pc-windows-msvc`（`.zip`，其余为 `.tar.gz`） |
 
-压缩包名形如 `zlib-v0.1.0-x86_64-unknown-linux-musl.tar.gz`，里面有 `zlib`、`zlib-tui`、`zlib-mcp` 和 `README.md`。
+压缩包名形如 `zlib-v0.1.0-x86_64-unknown-linux-musl.tar.gz`，里面有 `zlib` 和 `README.md`。命令行、终端界面、MCP 服务器都在这一个文件里：`zlib <命令>` / `zlib tui` / `zlib mcp`。
 同一个 Release 里的 `SHA256SUMS.txt` 可用来校验。
 
 ### 从源码构建
@@ -72,12 +74,11 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 git clone <本仓库>
 cd zlib-rs
 
-# 编译（产物在 target/release/）
-cargo build --release --locked -p zlib-cli -p zlib-tui
+# 编译（产物是 target/release/zlib）
+cargo build --release --locked -p zlib
 
 # 或者安装到 ~/.cargo/bin
-cargo install --path crates/zlib-cli --locked   # 安装 zlib
-cargo install --path crates/zlib-tui --locked   # 安装 zlib-tui
+cargo install --path crates/zlib --locked
 ```
 
 ## 快速开始
@@ -98,12 +99,12 @@ zlib download 1234567:abcdef1234 --dir ~/Books
 或者直接用终端界面：
 
 ```sh
-zlib-tui
+zlib tui
 ```
 
 按 `/` 打开命令面板，选 `/search`，输入书名，按 `Ctrl+S` 搜索（也可以直接输入 `/search dune` 回车）；选中一本书按 `Enter`，确认后选择下载目录。
 
-**默认域名连不上怎么办？** 先不要登录，运行 `zlib doctor` 看当前网络下哪些域名可用，再用 `zlib config domain <域名>` 切换；也可以在 `zlib-tui` 里用 `/doctor`。之后再登录。
+**默认域名连不上怎么办？** 先不要登录，运行 `zlib doctor` 看当前网络下哪些域名可用，再用 `zlib config domain <域名>` 切换；也可以在 `zlib tui` 里用 `/doctor`。之后再登录。
 
 ## 命令行用法
 
@@ -172,7 +173,7 @@ zlib search dune --ext epub,pdf --language english --from-year 1990 --to-year 20
 
 - 参数在联网**之前**校验：写错格式或年份会立刻报错并列出合法取值，不会先等一次网络。
 - 每页默认 50 条（`-n` / `--count`，旧名 `--limit` 仍可用），页码 `-p` / `--page`。
-- 想要交互式的搜索表单和书单浏览，请用 `zlib-tui`。
+- 想要交互式的搜索表单和书单浏览，请用 `zlib tui`。
 
 ### 下载
 
@@ -249,7 +250,7 @@ JSON 是单行紧凑格式，方便 `jq` 处理；未设置的可选字段会被
 ## 终端界面用法
 
 ```sh
-zlib-tui
+zlib tui
 ```
 
 没有已保存的会话时直接打开登录表单；`Esc` 回到未登录首页，首页按 `Enter` 再次登录。已登录时首页列出所有命令。**每个界面的底部都会列出当前可用的按键。**
@@ -324,17 +325,32 @@ zlib-tui
 
 内置域名：`1lib.sk`、`article.sk`、`articles.sk`、`z-lib.by`、`z-lib.fm`、`z-lib.gd`、`z-lib.gl`、`z-lib.sk`、`z-library.ec`、`z-library.im`、`z-library.qa`、`z-library.sk`、`z-library.website`、`zlib.bz`（及其子域名）。其它域名必须先作为镜像被你信任才能使用。
 
+### 封面
+
+终端窗口至少 **100 列 × 20 行**时，选中书籍的卡片左侧会显示封面（18 × 9 个字符格）；窗口更小时整块不出现，卡片文字照常占满。书籍列表和详情页都有。
+
+启动时 `zlib tui` 会向终端查询它支持的图片协议：Kitty、iTerm2、Sixel 都能显示真正的图片；**不支持任何图片协议的终端会退化成半块字符（`▀`）**，能看出封面的大概样子但很粗糙。终端不回应查询时启动会多等 1 秒再退化。
+
+- 光标附近各 4 本会提前加载，翻页时通常已经就绪；加载中显示转圈，这本书没有封面显示 `No cover`，取不到或解不了显示 `Unavailable`（本页内不重试）。
+- 下载历史的列表项本身没有封面地址，要等该书的详情回来之后才会出现封面。
+- 对话框和命令面板打开时封面不画（终端图片不会被变暗，也可能穿透对话框）。
+- 封面缓存在系统缓存目录下的 `zlib/covers`（Linux 是 `~/.cache/zlib/covers`），最多 300 张或 96 MiB，超出时淘汰最久没用的。在 Unix 上目录权限为 `0700`（仅当前用户可访问）；Windows 上沿用用户缓存目录自己的权限。
+
+**隐私和网络**：每本书的封面是一次对第三方 CDN 的 HTTPS 请求。不想要（或网络很慢）时设 `ZLIB_COVERS=off`（也接受 `0` / `false` / `no`），此时既不显示封面，也不向终端发查询、不发任何封面请求。
+
+封面地址来自镜像站的响应，是**不可信数据**，所以封面走独立的下载通道：不带账号 Cookie；只允许 `https`、不带账号密码、不带端口、主机不能是本机或内网（含 `169.254.169.254` 这类云元数据地址和 `100.64.0.0/10`）；每一跳重定向都重新校验；没有配置代理时，连接前还会拦掉"域名解析到内网地址"的情况（DNS 重绑定）；响应最大 2 MiB，6 秒超时；图片先读头部尺寸，单边超过 4096 像素或总像素超过 400 万就拒绝，只启用 jpeg / png / webp / gif 解码器。
+
 ## MCP 服务器
 
-`zlib-mcp` 通过 stdio 提供 [MCP](https://modelcontextprotocol.io) 服务，让 Claude Code、Codex 这类 agent 搜索和下载书。它用的是 `zlib login` 保存的会话；**不要在聊天里把密码或 Cookie 交给 agent**，登录请在自己的终端里做。
+`zlib mcp` 通过 stdio 提供 [MCP](https://modelcontextprotocol.io) 服务，让 Claude Code、Codex 这类 agent 搜索和下载书。它用的是 `zlib login` 保存的会话；**不要在聊天里把密码或 Cookie 交给 agent**，登录请在自己的终端里做。
 
 ### 接入
 
 ```bash
 # Claude Code
-claude mcp add zlib -- zlib-mcp --allowed-dir ~/Books
+claude mcp add zlib -- zlib mcp --allowed-dir ~/Books
 
-# 其它客户端：命令填 zlib-mcp，参数按需添加
+# 其它客户端：命令填 zlib，参数填 mcp，其后按需添加
 ```
 
 ### 工具
@@ -353,6 +369,8 @@ claude mcp add zlib -- zlib-mcp --allowed-dir ~/Books
 | `import_to_weread` | 把本地文件导入微信读书 | 微信读书登录 |
 
 书的 ID 是 `id:hash` 形式，搜索、收藏、历史等结果里的 `id` 字段直接可用。`download_book` 会按客户端给的 `progressToken` 发进度通知。
+
+> 已有的客户端配置如果写的是独立的 `zlib-mcp`，需要改成 `zlib mcp`（命令 `zlib`，第一个参数 `mcp`）：独立的 `zlib-mcp` 二进制已经不存在，所有 `--` 参数和 `ZLIB_MCP_*` 环境变量都不变。
 
 ### 限制 agent 能做什么
 
@@ -397,6 +415,7 @@ claude mcp add zlib -- zlib-mcp --allowed-dir ~/Books
 | `ZLIB_DOWNLOAD_RETRIES` | 命令行、TUI | 下载重试次数，默认 3 |
 | `ZLIB_DOWNLOAD_DIR` | 命令行、TUI | 默认下载目录；优先于 `config.json` 里保存的值 |
 | `ZLIB_THEME` | TUI | 主题名；优先于 `config.json` 里保存的值 |
+| `ZLIB_COVERS` | TUI | 设为 `off`（或 `0` / `false` / `no`）关闭封面；默认开启，见 [封面](#封面) |
 | `RUST_LOG` | 命令行 | 日志级别，例如 `debug` |
 
 **不读取 `.env` 文件。**
@@ -413,7 +432,7 @@ Go 版的 `session.json` 里可能有 Rust 版不认识的 `mode` 字段，Rust 
 
 | Go 版 | Rust 版 |
 | --- | --- |
-| `zlib tui` | 独立的二进制 `zlib-tui` |
+| `zlib tui` | 相同 |
 | `zlib search "x" --count 20` | 相同（`-n 20`，旧名 `--limit` 也可用） |
 | `zlib search ... --ext --language --from-year --to-year --exact --order --json --full-title` | 相同；取值校验更严格（写错会列出合法取值） |
 | `zlib favorites` / `zlib most-popular` | 相同（`saved` / `popular` 的别名） |
@@ -423,13 +442,13 @@ Go 版的 `session.json` 里可能有 Rust 版不认识的 `mode` 字段，Rust 
 | `zlib mirrors list/add/remove` | 相同；`add` 增加了 `--yes` |
 | `zlib login --cookies <文件>` | 相同 |
 | `zlib theme` | TUI 的 `/theme` |
-| 不带参数的 `zlib search` / `zlib history`（交互界面） | 用 `zlib-tui` |
-| `zlib mcp` | 独立二进制 `zlib-mcp`，见 [MCP 服务器](#mcp-服务器) |
+| 不带参数的 `zlib search` / `zlib history`（交互界面） | 用 `zlib tui` |
+| `zlib mcp` | 相同，见 [MCP 服务器](#mcp-服务器) |
 | `zlib kindle ...` / `zlib update` | 未迁移 |
 
 ### 环境变量对照
 
-Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOAD_RETRIES`、`ZLIB_DOWNLOAD_DIR`、`ZLIB_THEME`，以及 `zlib-mcp` 的 `ZLIB_MCP_*`（见 [MCP 服务器](#mcp-服务器)）。
+Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOAD_RETRIES`、`ZLIB_DOWNLOAD_DIR`、`ZLIB_THEME`、`ZLIB_COVERS`（Go 版没有这个开关），以及 `zlib mcp` 的 `ZLIB_MCP_*`（见 [MCP 服务器](#mcp-服务器)）。
 
 下面这些**没有迁移**：`ZLIB_DOMAIN`（改用 `login --domain` 或 `config domain`）、`ZLIB_SMTP_PWD`、`ZLIB_WEREAD_PROXY`、`ZLIB_WEREAD_API_KEY`、`ZLIB_GOOGLE_BOOKS_KEY`、`ZLIB_METADATA_SOURCES`、`ZLIB_METADATA_RESULTS`、`ZLIB_FILENAME_FORMAT`、`ZLIB_SEARCH_EXTENSIONS`。
 
@@ -440,9 +459,12 @@ Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOA
 | `zlib` | `zlib-core` | 域名策略、HTTP 客户端、EAPI 协议、下载、域名探测、错误类型 |
 | `config` | `zlib-config` | 会话与配置的读写、原子写入 |
 | `cli`（用例逻辑） | `zlib-app` | 登录、Cookie 导入、下载、设置、域名（探测一批域名的 `probe_all` 也在这里）、微信读书、元数据用例；前端共用 |
-| `cli`（Cobra 命令） | `zlib-cli` | 命令行 |
-| `cli`（Bubble Tea 外壳） | `zlib-tui` | 终端界面（ratatui） |
-| `cli/mcp*.go` | `zlib-mcp` | MCP 服务器（stdio JSON-RPC；工具、参数校验、目录限制、错误清洗） |
+| `cmd/zlib/main.go` | `zlib` | 唯一的二进制：把三个前端组装成同一棵命令树，自己不含业务逻辑 |
+| `cli`（Cobra 命令） | `zlib-cli`（库） | 命令行 |
+| `cli`（Bubble Tea 外壳） | `zlib-tui`（库） | 终端界面（ratatui） |
+| `cli/book_cover.go`、`cover_graphics.go` | `zlib-tui` | 封面的界面部分：预取窗口、状态机、槽位、占位；图片协议交给 `ratatui-image`，不再手写 Kitty / Sixel |
+| `zlib/cover.go` | `zlib-core` + `zlib-app` | 下载与校验在 `zlib-core::cover`，受限解码与磁盘缓存在 `zlib-app` 的 `CoverService` |
+| `cli/mcp*.go` | `zlib-mcp`（库） | MCP 服务器（stdio JSON-RPC；工具、参数校验、目录限制、错误清洗） |
 | `ebookmeta` | `zlib-ebookmeta` | 电子书解析：EPUB 读写已实现，MOBI / PDF / FB2 / DOCX 只能识别格式 |
 | `metasource` | `zlib-metasource` | 元数据查询与合并：只有 Open Library 来源，其余来源是返回“未实现”的占位 |
 | `weread` | `zlib-weread` | 微信读书：扫码登录、导入、账号信息（已实现） |
@@ -451,11 +473,12 @@ Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOA
 
 ### 行为上刻意不同的地方
 
-- **前端之间互不依赖**。Go 版把命令行、TUI、MCP 都放在 `internal/cli` 一个包里，互相复用私有函数；这里拆成三个二进制，业务逻辑只放在 `zlib-app`。
+- **前端之间互不依赖**。Go 版把命令行、TUI、MCP 都放在 `internal/cli` 一个包里，互相复用私有函数；这里拆成三个库 crate，业务逻辑只放在 `zlib-app`，再由 `crates/zlib` 这个只负责组装的启动器合成同一个二进制，用户看到的仍是 `zlib` / `zlib tui` / `zlib mcp`。
 - **错误是类型而不是字符串**。`zlib-core` 的 `ClientError` 对应 Go 版 `errors.go` 里的每个错误值，`zlib-app` 有自己的 `AppError`，需要时可以精确匹配。
 - **域名经过类型校验**。只有通过 `AllowedDomain` 校验的域名才能发请求，未校验的域名在类型层面就无法进入请求层。
 - **筛选值经过校验**。Go 版把语言、格式原样发给服务端；这里只接受已知的取值，拼写错误会立刻报错而不是得到空结果。
 - **对服务器数据容错**。服务器返回的 JSON 里常有 `null`（例如某本书的 `publisher: null`）。所有响应都对 `null` 和类型漂移容错：缺失或类型不对的展示字段退化为空值，格式异常的条目会被跳过，而不是让整页结果解析失败（见 `zlib-core/src/lenient.rs`）。
+- **封面在不支持图片协议的终端里退化成半块字符**，Go 版则整块不显示、也不发请求。Rust 版因此多了 `ZLIB_COVERS=off` 开关；另外把运营商级 NAT 段（`100.64.0.0/10`）也列为内网，Go 版没拦。
 - **下载文件名**取自 `Content-Disposition`；Go 版的 `ZLIB_FILENAME_FORMAT` 没有迁移。
 
 ## 项目结构
@@ -465,9 +488,10 @@ crates/
   zlib-core/        协议与客户端：域名策略 · EAPI · 下载 · 域名探测
   zlib-config/      session.json / config.json 与原子写入
   zlib-app/         应用用例：登录 · Cookie 导入 · 下载 · 设置 · 域名 · 微信读书 · 元数据
-  zlib-cli/         二进制 zlib
-  zlib-tui/         二进制 zlib-tui
-  zlib-mcp/         二进制 zlib-mcp（MCP 服务器）
+  zlib-cli/         命令行前端（库）
+  zlib-tui/         终端界面前端（库）
+  zlib-mcp/         MCP 服务器前端（库）
+  zlib/             启动器：唯一的二进制 `zlib`，把上面三个前端接成 `zlib <命令>` / `zlib tui` / `zlib mcp`
   zlib-ebookmeta/   电子书解析（仅 EPUB）
   zlib-metasource/  元数据来源（仅 Open Library）
   zlib-weread/      微信读书（扫码登录 · 导入）
@@ -475,15 +499,17 @@ crates/
 xtask/              统一检查入口
 ```
 
-依赖方向：前端（`zlib-cli` / `zlib-tui` / `zlib-mcp`）→ `zlib-app` → `zlib-core` / `zlib-config`。前端之间互不依赖。
+依赖方向：启动器 `zlib` → 前端（`zlib-cli` / `zlib-tui` / `zlib-mcp`）→ `zlib-app` → `zlib-core` / `zlib-config`。前端之间互不依赖，只有启动器依赖它们。
 
 `zlib-guard` 用测试固化了几条无法靠类型系统保证的约定：
 
-- 只有各二进制的 `main.rs` 可以调用 `process::exit`。
+- 只有二进制的 `main.rs` 可以调用 `process::exit`。
 - 除 `zlib-config` 外，没有 crate 重新定义 `Session`。
 - `.gitignore` 必须忽略 `target/`。
 - `zlib-core` 不得依赖更高层的 crate。
-- 三个前端 crate 互不依赖。
+- 三个前端 crate 互不依赖；除启动器 `zlib` 外，没有任何 crate 可以依赖前端。
+- 启动器必须依赖全部三个前端（否则对应子命令会悄悄从二进制里消失），且不能依赖 `zlib-app` 等业务层（只允许 `zlib-core` 提供版本号）。
+- `zlib` 是唯一的二进制：前端 crate 不得声明 `[[bin]]`，也不得有 `src/main.rs`。
 
 ## 开发与发布
 
@@ -517,10 +543,12 @@ git tag v0.2.0 && git push origin v0.2.0
 - **Kindle**：未迁移。`download --send-to-kindle` 只会输出“未配置”，下载本身不受影响。
 - **电子书元数据**：只支持 EPUB 和 Open Library；不能手动编辑字段，没有交互界面；写入 EPUB 时会重新生成 OPF，文件里的注释和非标准扩展元素会丢失。
 - **微信读书**：命令行可用，TUI 里没有入口；依赖微信读书的私有接口，接口变化时可能需要跟进。
-- **命令行没有交互界面**：没有搜索表单和书单浏览，这些在 `zlib-tui` 里。也没有书籍详情命令。
+- **命令行没有交互界面**：没有搜索表单和书单浏览，这些在 `zlib tui` 里。也没有书籍详情命令。
 - **`history` 只能查看**：Go 版的 `--download`、`--delete`、`--format` 没有迁移；删除请用 `delete-history`。
 - **TUI 不支持 Cookie 导入登录**，只有命令行的 `zlib login --cookies`。
-- **没有封面显示**。
-- **`zlib-mcp` 缺少的工具**：没有 `send_to_kindle`、`read_metadata`、`lookup_metadata`、`edit_metadata`（对应的 Kindle 和元数据功能还没迁移），`download_book` 没有 `send_to_kindle` / `no_embed` 参数；工具的输出没有声明 `outputSchema`，`download_book` 的 WeRead 结果里没有 `book_id`。
-- **`zlib-mcp` 尚未用真实账号验证**：协议、参数校验、目录限制、错误处理有单元测试和进程级测试，也用官方 MCP TypeScript SDK 的客户端连过一次；但登录后的搜索、下载、WeRead 导入需要用你自己的账号走一遍。
+- **封面**：只显示在选中书籍的卡片里，没有逐行缩略图；窗口小于 100 × 20 时不显示；半块字符退化的效果很粗糙；加载失败后本页内不重试；下载历史要等详情回来才有封面；目前只在书单页和详情页有，MCP 和命令行没有。配置了代理（`ZLIB_PROXY` 或系统环境里的代理变量）时不做"域名解析到内网地址"的拦截，因为连接的是代理本身，字面检查和重定向校验仍然生效。
+- **封面没有在真实账号下验证过**：下载、重定向、解码、缓存、DNS 守卫的解析器路径用 GitHub 上的公开图片实测过（`cargo test -p zlib-app -- --ignored real_network`），终端渲染用伪终端和 `TestBackend` 验证过；但各个真实终端（Kitty、WezTerm、iTerm2、Ghostty、Windows Terminal……）里的实际显示效果，以及真实封面 CDN，需要你自己看一遍。
+- **依赖的最低 Rust 版本**：`ratatui-image 12` 要求 1.86、`image 0.25` 要求 1.88，比 `clippy.toml` 里声明的 1.82 更高（CI 本来就用 stable，见 `ci.yml` 的注释）。
+- **`zlib mcp` 缺少的工具**：没有 `send_to_kindle`、`read_metadata`、`lookup_metadata`、`edit_metadata`（对应的 Kindle 和元数据功能还没迁移），`download_book` 没有 `send_to_kindle` / `no_embed` 参数；工具的输出没有声明 `outputSchema`，`download_book` 的 WeRead 结果里没有 `book_id`。
+- **`zlib mcp` 尚未用真实账号验证**：协议、参数校验、目录限制、错误处理有单元测试和进程级测试，也用官方 MCP TypeScript SDK 的客户端连过一次；但登录后的搜索、下载、WeRead 导入需要用你自己的账号走一遍。
 - **未在真实服务器上做完整验证**：协议实现对照 Go 源码逐个端点核对并有单元测试，列表和资料的文本/JSON 输出也有单元测试；但登录、真实书单渲染、完整下载流程需要用你自己的账号走一遍。遇到问题请附上完整的错误输出。

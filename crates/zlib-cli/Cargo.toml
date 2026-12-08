@@ -1,13 +1,9 @@
 [package]
 name = "zlib-cli"
-description = "CLI frontend: argument parsing and plain-text rendering only"
+description = "CLI frontend (library): argument parsing and plain-text rendering only — assembled into the `zlib` binary by crates/zlib"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-
-[[bin]]
-name = "zlib"
-path = "src/main.rs"
 
 [dependencies]
 zlib-core = { workspace = true }

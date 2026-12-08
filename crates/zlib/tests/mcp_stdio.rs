@@ -1,7 +1,8 @@
-//! 进程级端到端测试：真的启动 `zlib-mcp` 二进制，通过管道说 JSON-RPC。
+//! 进程级端到端测试：真的启动 `zlib mcp`，通过管道说 JSON-RPC。
 //!
-//! `protocol.rs` 里的单元测试用内存管道覆盖了协议逻辑；这里补的是只有真进程才能
-//! 验证的东西：
+//! `zlib-mcp` 里的单元测试用内存管道覆盖了协议逻辑；这里补的是只有真进程才能
+//! 验证的东西（现在它们是通过合并后的 `zlib` 二进制验证的，所以顺带验证了启动器的
+//! 接线：先解析参数、不提前初始化日志、退出码映射）：
 //! - **stdout 上只有协议消息**（日志、启动信息一个字节都不能漏到 stdout）；
 //! - 命令行参数和 `ZLIB_MCP_*` 环境变量真的接到了策略上；
 //! - 启动参数错误时的退出码和提示；
@@ -20,11 +21,13 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_zlib-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_zlib");
 
 fn command(args: &[&str], env: &[(&str, &str)], home: &Path) -> Command {
     let mut cmd = Command::new(BIN);
-    cmd.args(args)
+    // 所有参数都接在 `mcp` 子命令后面。
+    cmd.arg("mcp")
+        .args(args)
         // 清空环境：本机的 ZLIB_DOMAIN / ZLIB_PROXY / ZLIB_DOWNLOAD_DIR 等不能影响测试。
         .env_clear()
         .env("HOME", home)
@@ -51,7 +54,7 @@ impl Running {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("failed to start zlib-mcp");
+            .expect("failed to start `zlib mcp`");
 
         // 用线程读 stdout，这样等不到响应时是"超时失败"而不是整个测试挂死。
         let stdout = child.stdout.take().unwrap();

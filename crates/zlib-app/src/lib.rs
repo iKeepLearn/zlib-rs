@@ -11,6 +11,7 @@
 //! 这把 Go 版本里"MCP 直接复用 CLI 内部函数"的耦合从依赖图上切断。
 
 pub mod cookies;
+pub mod cover_service;
 pub mod domain_service;
 pub mod download_service;
 pub mod errors;
@@ -19,6 +20,7 @@ pub mod meta_service;
 pub mod settings_service;
 pub mod weread_service;
 
+pub use cover_service::{CoverCache, CoverService, decode_cover};
 pub use domain_service::DomainService;
 pub use download_service::{DeliveryOutcome, DeliveryTargets, DownloadOutcome, DownloadService};
 pub use errors::{AppError, Result};
