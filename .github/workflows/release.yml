@@ -146,9 +146,7 @@ jobs:
           --release
           --locked
           --target ${{ matrix.target }}
-          -p zlib-cli
-          -p zlib-tui
-          -p zlib-mcp
+          -p zlib
 
       # 检查所有预期二进制均已生成。
       - name: Verify binaries
