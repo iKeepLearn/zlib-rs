@@ -1617,6 +1617,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mimalloc"
+version = "3.7.2"
+source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.2#d152301e379fd5040408a9a1f60b4b0db9811ab4"
+dependencies = [
+ "mimalloc-sys",
+ "rustversion",
+]
+
+[[package]]
+name = "mimalloc-sys"
+version = "3.7.2"
+source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.2#d152301e379fd5040408a9a1f60b4b0db9811ab4"
+dependencies = [
+ "cc",
+ "rustversion",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4015,7 +4033,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "yoke"
@@ -4156,9 +4174,10 @@ dependencies = [
 
 [[package]]
 name = "zlib"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "clap",
+ "mimalloc",
  "serde_json",
  "tempfile",
  "tokio",
@@ -4170,7 +4189,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-app"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "dirs",
  "image",
@@ -4190,7 +4209,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -4211,7 +4230,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-config"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "dirs",
  "serde",
@@ -4222,7 +4241,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "futures",
  "reqwest",
@@ -4236,7 +4255,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-ebookmeta"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "quick-xml",
  "tempfile",
@@ -4246,7 +4265,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-guard"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "syn 2.0.119",
  "toml",
@@ -4255,7 +4274,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-mcp"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "clap",
  "dirs",
@@ -4274,7 +4293,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-metasource"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-trait",
  "futures",
@@ -4295,7 +4314,7 @@ checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
 name = "zlib-tui"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "crossterm 0.29.0",
@@ -4311,7 +4330,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-weread"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "hex",
  "hmac",

@@ -10,6 +10,7 @@ name = "zlib"
 path = "src/main.rs"
 
 [dependencies]
+mimalloc = { git = "https://github.com/microsoft/mimalloc", tag = "v3.7.2" }
 # 三个前端（库）。**只有这个 crate 允许依赖它们**，它们彼此之间不能互相依赖（zlib-guard 强制）。
 zlib-cli = { workspace = true }
 zlib-tui = { workspace = true }
