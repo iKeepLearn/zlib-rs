@@ -45,7 +45,7 @@ fn go_compatible_dir(home: &Path) -> PathBuf {
 /// 旧位置是早先版本使用的平台目录（`dirs::config_dir()/zlib`：macOS 的
 /// `~/Library/Application Support`、Windows 的 `%APPDATA%`，或设置了 `XDG_CONFIG_HOME`
 /// 的 Linux）。迁移是尽力而为：失败不影响本次运行，只是用户需要重新登录。
-fn config_dir() -> Result<PathBuf, ConfigError> {
+pub(crate) fn config_dir() -> Result<PathBuf, ConfigError> {
     let home = dirs::home_dir().ok_or(ConfigError::NoHomeDir)?;
     let dir = go_compatible_dir(&home);
     static MIGRATED: OnceLock<()> = OnceLock::new();
@@ -86,10 +86,6 @@ pub(crate) fn migrate_legacy_files(
     Ok(copied)
 }
 
-pub(crate) fn config_file_path(name: &str) -> Result<PathBuf, ConfigError> {
-    Ok(config_dir()?.join(name))
-}
-
 /// 全局 CLI 偏好设置，对应 Go 版本的 `Config` 结构体。
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct Config {
@@ -107,39 +103,6 @@ pub struct Config {
     pub domain: Option<String>,
 }
 
-pub fn config_path() -> Result<PathBuf, ConfigError> {
-    config_file_path("config.json")
-}
-
-pub fn load_config() -> Result<Config, ConfigError> {
-    let path = config_file_path("config.json")?;
-    match std::fs::read(&path) {
-        Ok(data) => Ok(serde_json::from_slice(&data)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
-        Err(e) => Err(e.into()),
-    }
-}
-
-pub fn save_config(config: &Config) -> Result<(), ConfigError> {
-    let path = config_file_path("config.json")?;
-    let data = serde_json::to_vec_pretty(config)?;
-    write_file_atomic(&path, &data)?;
-    Ok(())
-}
-
-/// 读取-修改-写回配置，保留文件里未被本次修改触碰的其它字段。
-/// 对应 Go 版本的 `UpdateConfig`。真实实现中应该用文件锁或进程内 Mutex
-/// 保护这个"读-改-写"的临界区，避免并发命令互相覆盖——这里用 `std::sync::Mutex`
-/// 包一层给出骨架，正式实现可以升级为跨进程文件锁。
-static CONFIG_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-pub fn update_config(change: impl FnOnce(&mut Config)) -> Result<(), ConfigError> {
-    let _guard = CONFIG_MUTEX.lock().expect("config mutex poisoned");
-    let mut config = load_config()?;
-    change(&mut config);
-    save_config(&config)
-}
-
 /// 登录会话：Cookie + 所用域名。对应 Go 版本的 session.json。
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct Session {
@@ -149,42 +112,12 @@ pub struct Session {
     pub domain: String,
 }
 
-pub fn session_path() -> Result<PathBuf, ConfigError> {
-    config_file_path("session.json")
-}
-
-pub fn load_session() -> Result<Session, ConfigError> {
-    let path = session_path()?;
-    match std::fs::read(&path) {
-        Ok(data) => Ok(serde_json::from_slice(&data)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Session::default()),
-        Err(e) => Err(e.into()),
-    }
-}
-
-pub fn save_session(session: &Session) -> Result<(), ConfigError> {
-    let path = session_path()?;
-    let data = serde_json::to_vec_pretty(session)?;
-    write_file_atomic(&path, &data)?;
-    Ok(())
-}
-
-pub fn clear_session() -> Result<(), ConfigError> {
-    let path = session_path()?;
-    match std::fs::remove_file(&path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.into()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // 注意：这几个测试直接命中真实的 config_dir()，在 CI 隔离环境下可接受；
-    // 正式实现建议把目录解析做成可注入的参数，便于每个测试使用独立临时目录,
-    // 不污染开发者本机的 ~/.config/zlib。这里为骨架简化。
+    // 这里的测试只针对"目录解析"和"旧位置迁移"这两个纯文件系统函数，它们都显式接收目录参数。
+    // 会话 / 配置的读写测试在 `store.rs`：用 `ConfigStore::at(临时目录)`，不碰真实的 ~/.config/zlib。
 
     #[test]
     fn config_dir_is_the_go_compatible_dot_config_on_every_platform() {

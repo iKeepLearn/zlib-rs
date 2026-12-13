@@ -9,7 +9,7 @@ use std::error::Error as _;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use zlib_app::AppError;
-use zlib_core::ClientError;
+use zlib_eapi::ClientError;
 
 use crate::text;
 use crate::theme::Theme;
@@ -236,7 +236,7 @@ mod tests {
             ClientError::NotLoggedIn,
             ClientError::LoginFailed("bad".into()),
             ClientError::EapiRejected("nope".into()),
-            ClientError::DomainNotAllowed("x".into()),
+            ClientError::Domain(zlib_eapi::DomainError::DomainNotAllowed("x".into())),
         ] {
             assert!(describe(&app(e)).is_none());
         }

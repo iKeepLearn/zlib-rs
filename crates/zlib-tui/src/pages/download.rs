@@ -13,8 +13,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
-use zlib_app::{DeliveryTargets, DownloadOutcome, DownloadService};
-use zlib_core::Client;
+use zlib_app::{DeliveryTargets, DownloadOutcome};
+use zlib_eapi::Client;
 
 use crate::keys;
 use crate::netfail;
@@ -88,9 +88,10 @@ impl DownloadPage {
             cx.tx.clone(),
             self.id,
         );
+        let app = cx.app.clone();
         self.task = Some(cx.spawn(id, async move {
             let mut last_sent: Option<Instant> = None;
-            let result = DownloadService::download_and_deliver(
+            let result = app.downloads().download_and_deliver(
                 &client,
                 &book_ref,
                 &dir,
@@ -300,7 +301,7 @@ mod tests {
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;
-    use zlib_core::ClientError;
+    use zlib_eapi::ClientError;
 
     fn th() -> Theme {
         named_theme(DEFAULT_THEME).unwrap()
@@ -313,6 +314,7 @@ mod tests {
             client: None,
             width: 80,
             height: 24,
+            app: crate::test_support::app(),
         }
     }
 

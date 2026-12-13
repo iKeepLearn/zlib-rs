@@ -13,9 +13,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::{Value, json};
-use zlib_app::AppError;
-use zlib_core::{Book, ClientError, DownloadHistoryItem, DownloadHistoryResult, SearchResult};
-use zlib_weread::WeReadError;
+use zlib_app::{Advice, AppError};
+use zlib_eapi::{Book, DownloadHistoryItem, DownloadHistoryResult, SearchResult};
 
 /// 选书和下载需要的最小字段集合。
 pub fn compact_book(book: &Book) -> Value {
@@ -178,65 +177,77 @@ const WEREAD_LOGIN_STEP: &str = "Ask the user to run `zlib weread login` in thei
 ///
 /// 要点：告诉 agent **下一步该让用户做什么**（登录、换域名），并且**绝不让它去向
 /// 用户要密码或 cookie**——凭据只通过用户自己终端里的 `zlib login` 提供。
+///
+/// "这个错误意味着该做什么"由 `zlib-app` 的 [`Advice`] 统一给出（命令行也用同一份分类）；
+/// 这里只负责用 agent 能照着执行的语气把它写出来。`mcp_hint` 对 `Advice` 做穷尽的 `match`，
+/// app 层新增建议时这里会编译失败，不会悄悄漏掉。
 pub fn format_error(err: &AppError) -> String {
-    match err {
-        AppError::Client(ClientError::NotLoggedIn) => format!("not logged in. {LOGIN_STEP}"),
-        AppError::Client(ClientError::SessionExpired) => {
-            format!("the saved session expired or was revoked. {LOGIN_STEP}")
+    let advice = err.advice();
+
+    // 登录类错误：错误自己的文案是写给终端用户的（"run `zlib login` first"），
+    // 直接转给 agent 会让它以为自己可以去执行登录，所以整句替换成"让用户去终端里登录"。
+    match advice {
+        Some(Advice::SignIn) => return format!("not logged in. {LOGIN_STEP}"),
+        Some(Advice::SignInAgain) => {
+            return format!("the saved session expired or was revoked. {LOGIN_STEP}");
         }
-        AppError::Client(e @ ClientError::BotProtection { .. }) => format!(
-            "{}. This mirror is behind DiamWall; call `check_domains` (or run `zlib doctor`) \
-             and set ZLIB_DOMAIN to a reachable domain.",
-            clean_error_text(&e.to_string())
-        ),
-        AppError::Client(e @ ClientError::Network { .. }) => format!(
-            "{}. Check the connection, or call `check_domains` to find a reachable domain.",
-            clean_error_text(&e.to_string())
-        ),
-        AppError::WeRead(e) => {
-            let text = clean_error_text(&e.to_string());
-            match weread_hint(e) {
-                Some(hint) => format!("{text}. {hint}"),
-                None => text,
-            }
-        }
-        other => clean_error_text(&other.to_string()),
+        _ => {}
+    }
+
+    let text = clean_error_text(&err.to_string());
+    match advice.and_then(mcp_hint) {
+        Some(hint) => format!("{text}. {hint}"),
+        None => text,
     }
 }
 
-/// WeRead 错误的下一步提示，措辞与 Go 版本 `wereadErrorHint` 对齐
-/// （登录那一步换成"让用户在终端里运行"）。
-fn weread_hint(err: &WeReadError) -> Option<String> {
-    Some(match err {
-        WeReadError::ImportUnconfirmed(_) => {
+/// MCP 对每条建议的说法，措辞与 Go 版本 `wereadErrorHint` 对齐
+/// （登录那一步换成"让用户在终端里运行"）。`None` 表示不追加提示，只给错误本身。
+fn mcp_hint(advice: Advice) -> Option<String> {
+    Some(match advice {
+        // 登录类建议在 `format_error` 里整句处理，不会走到这里。
+        Advice::SignIn | Advice::SignInAgain => return None,
+        Advice::SwitchDomain => "This mirror is behind DiamWall; call `check_domains` (or run \
+             `zlib doctor`) and set ZLIB_DOMAIN to a reachable domain."
+            .to_string(),
+        // 域名不在允许列表里，是我们自己拒绝访问，不是被对方拦截——这里**不能**说 DiamWall。
+        // 以前也没有提示，保持原样。
+        Advice::UseAllowedDomain => return None,
+        Advice::CheckConnection => {
+            "Check the connection, or call `check_domains` to find a reachable domain.".to_string()
+        }
+        Advice::WeReadSignIn => format!("{WEREAD_LOGIN_STEP} and scan the QR code with WeChat."),
+        Advice::WeReadSignInAgain => format!(
+            "WeRead no longer accepts the saved login. {WEREAD_LOGIN_STEP} to sign in again, then repeat the import."
+        ),
+        Advice::WeReadVerifyOnPhone => {
+            "Open WeRead on your phone, complete any prompt there, then retry later.".to_string()
+        }
+        Advice::WeReadCheckShelf => {
             "Check the WeRead shelf on your phone before importing again; a retry can count as another import. \
              Do not retry automatically."
                 .to_string()
         }
-        WeReadError::NotLoggedIn => format!("{WEREAD_LOGIN_STEP} and scan the QR code with WeChat."),
-        WeReadError::SessionExpired => format!(
-            "WeRead no longer accepts the saved login. {WEREAD_LOGIN_STEP} to sign in again, then repeat the import."
-        ),
-        WeReadError::VerificationRequired => {
-            "Open WeRead on your phone, complete any prompt there, then retry later.".to_string()
-        }
-        WeReadError::ImportLimit(_) => "Without a paid membership WeRead keeps at most 200 imported books; \
+        Advice::WeReadFreeShelfSpace => {
+            "Without a paid membership WeRead keeps at most 200 imported books; \
              remove some from the shelf, or wait if the message names a time limit."
-            .to_string(),
-        WeReadError::RateLimited(_) => "Wait a while before importing again.".to_string(),
-        WeReadError::ImportParseFailed => {
+                .to_string()
+        }
+        Advice::WeReadWait => "Wait a while before importing again.".to_string(),
+        Advice::WeReadCheckFile => {
             "Check that the file opens in an ebook reader, or convert it to EPUB.".to_string()
         }
-        WeReadError::FileTooLarge(_) => {
+        Advice::WeReadShrinkFile => {
             "Convert a large TXT file to EPUB, or compress or split the book.".to_string()
         }
-        _ => return None,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zlib_app::WeReadError;
+    use zlib_eapi::{ClientError, DomainError};
 
     fn book() -> Book {
         Book {
@@ -430,6 +441,17 @@ mod tests {
         assert!(text.contains("check_domains"), "{text}");
         assert!(text.contains("https://z-lib.example"), "{text}");
         assert!(!text.contains("SECRET"), "{text}");
+    }
+
+    #[test]
+    fn a_refused_domain_is_not_reported_as_a_diamwall_block() {
+        // 域名不在允许列表里，是我们自己拒绝访问；说成"被 DiamWall 拦截"会把 agent 带偏。
+        let err = AppError::Client(ClientError::Domain(DomainError::DomainNotAllowed(
+            "evil.example".into(),
+        )));
+        let text = format_error(&err);
+        assert!(!text.contains("DiamWall"), "{text}");
+        assert!(text.contains("evil.example"), "{text}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! 封面：终端图形能力探测、每个书单页的封面状态机、封面槽位的几何、占位绘制。
 //!
-//! 对应 Go 版本 `book_cover.go` 的界面部分。网络和解码在 `zlib-core` / `zlib-app`
+//! 对应 Go 版本 `book_cover.go` 的界面部分。网络和解码在 `zlib-eapi` / `zlib-app`
 //! （见 `CoverService`），这里只管"什么时候取、取了放哪、怎么画"。
 //!
 //! # 和渲染约定的关系
@@ -28,8 +28,8 @@ use ratatui_image::picker::cap_parser::QueryStdioOptions;
 use ratatui_image::protocol::Protocol;
 use ratatui_image::{Image, Resize};
 use tokio::task::AbortHandle;
-use zlib_app::{CoverCache, CoverService, SettingsService};
-use zlib_core::{Client, CoverError};
+use zlib_app::{CoverCache, CoverService};
+use zlib_eapi::{Client, CoverError};
 
 use crate::page::{Cx, ScreenId, TaskMsg};
 use crate::text;
@@ -76,8 +76,10 @@ const PROBE_TIMEOUT_MS: i32 = 1000;
 
 /// 终端不支持任何图片协议时退化成"半块字符"（`▀` 加前景/背景色），仍然能看出封面的大概样子；
 /// 不想要封面（或不想向 CDN 发请求）的用户用 `ZLIB_COVERS=off` 关掉。
-pub fn init() {
-    if !SettingsService::covers_enabled() {
+///
+/// `covers_enabled` 由调用方从设置里取（`ctx.settings().covers_enabled()`），这里不再自己去读。
+pub fn init(covers_enabled: bool) {
+    if !covers_enabled {
         return;
     }
     let options = QueryStdioOptions {

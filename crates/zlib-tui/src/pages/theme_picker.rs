@@ -4,7 +4,7 @@ use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use zlib_app::SettingsService;
+use zlib_app::AppContext;
 
 use crate::input::TextInput;
 use crate::keys;
@@ -24,7 +24,7 @@ pub struct ThemePage {
 }
 
 impl ThemePage {
-    pub fn new(current: &str) -> Self {
+    pub fn new(app: &AppContext, current: &str) -> Self {
         let cursor = THEME_ORDER.iter().position(|n| *n == current).unwrap_or(0);
         Self {
             id: new_id(),
@@ -32,7 +32,7 @@ impl ThemePage {
             cursor,
             offset: 0,
             current: current.to_string(),
-            override_env: SettingsService::theme_override(),
+            override_env: app.settings().theme_override(),
         }
     }
 
@@ -186,18 +186,19 @@ mod tests {
             client: None,
             width: 80,
             height: 24,
+            app: crate::test_support::app(),
         }
     }
 
     #[test]
     fn opens_on_the_current_theme() {
-        let page = ThemePage::new("nord");
+        let page = ThemePage::new(&crate::test_support::app(), "nord");
         assert_eq!(page.selected(), Some("nord"));
     }
 
     #[test]
     fn moving_previews_the_new_selection() {
-        let mut page = ThemePage::new("catppuccin-mocha");
+        let mut page = ThemePage::new(&crate::test_support::app(), "catppuccin-mocha");
         match page.on_key(key(KeyCode::Down), &cx()) {
             Nav::PreviewTheme(Some(name)) => assert_eq!(name, "gruvbox-dark"),
             _ => panic!("expected a preview"),
@@ -206,7 +207,7 @@ mod tests {
 
     #[test]
     fn filtering_narrows_the_list_and_previews_the_first_match() {
-        let mut page = ThemePage::new("catppuccin-mocha");
+        let mut page = ThemePage::new(&crate::test_support::app(), "catppuccin-mocha");
         let mut last = Nav::None;
         for c in "solar".chars() {
             last = page.on_key(key(KeyCode::Char(c)), &cx());
@@ -217,7 +218,7 @@ mod tests {
 
     #[test]
     fn esc_clears_the_filter_first_then_restores_and_closes() {
-        let mut page = ThemePage::new("nord");
+        let mut page = ThemePage::new(&crate::test_support::app(), "nord");
         page.on_key(key(KeyCode::Char('x')), &cx());
         assert!(
             matches!(
@@ -241,7 +242,7 @@ mod tests {
 
     #[test]
     fn enter_saves_the_selected_theme_and_closes() {
-        let mut page = ThemePage::new("nord");
+        let mut page = ThemePage::new(&crate::test_support::app(), "nord");
         match page.on_key(key(KeyCode::Enter), &cx()) {
             Nav::Many(v) => assert!(matches!(&v[0], Nav::SetTheme(n) if n == "nord")),
             _ => panic!("expected SetTheme"),
@@ -250,7 +251,7 @@ mod tests {
 
     #[test]
     fn enter_with_no_match_does_nothing() {
-        let mut page = ThemePage::new("nord");
+        let mut page = ThemePage::new(&crate::test_support::app(), "nord");
         for c in "qqqq".chars() {
             page.on_key(key(KeyCode::Char(c)), &cx());
         }
@@ -260,9 +261,24 @@ mod tests {
     #[test]
     fn render_marks_the_current_theme_and_selection() {
         let th = named_theme(DEFAULT_THEME).unwrap();
-        let page = ThemePage::new("dracula");
+        let page = ThemePage::new(&crate::test_support::app(), "dracula");
         let screen = screen_text(&draw(80, 24, |f| page.render(f, f.area(), &th)));
         assert!(screen.contains("> dracula (current)"), "{screen}");
         assert!(screen.contains("██"));
+    }
+
+    #[test]
+    fn the_env_override_notice_comes_from_the_given_context() {
+        let root = tempfile::tempdir().unwrap();
+        let app = AppContext::for_tests_with_env(root.path(), [("ZLIB_THEME", "dracula")]);
+        assert_eq!(
+            ThemePage::new(&app, "nord").override_env.as_deref(),
+            Some("dracula")
+        );
+        // 另一个没有这个变量的上下文：没有覆盖提示。
+        assert_eq!(
+            ThemePage::new(&crate::test_support::app(), "nord").override_env,
+            None
+        );
     }
 }

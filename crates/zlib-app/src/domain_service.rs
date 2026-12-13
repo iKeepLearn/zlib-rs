@@ -1,54 +1,74 @@
 //! 域名用例：列出候选域名、探测可用性。供 doctor / 域名设置页（CLI/TUI）共用。
+//!
+//! 入口是 [`DomainApi`]（`ctx.domains()`，绑定到一个 [`AppContext`]）。
 
 use std::future::Future;
 
 use tokio::task::JoinSet;
-use zlib_core::{DomainCheck, ProbeOptions};
+use zlib_eapi::{DomainCheck, ProbeOptions};
 
-use crate::settings_service::{DEFAULT_DOMAIN, SettingsService};
+use crate::context::AppContext;
+use crate::settings_service::DEFAULT_DOMAIN;
 
-pub struct DomainService;
+/// 绑定到一个 [`AppContext`] 的域名服务。
+pub struct DomainApi<'a> {
+    ctx: &'a AppContext,
+}
 
-impl DomainService {
-    /// 候选域名：内置的，然后是用户信任的镜像。
-    pub fn known_domains() -> Vec<String> {
-        SettingsService::install_user_mirrors();
-        zlib_core::known_domains()
+impl<'a> DomainApi<'a> {
+    pub(crate) fn new(ctx: &'a AppContext) -> Self {
+        Self { ctx }
+    }
+
+    /// 候选域名：内置的，然后是用户当前信任的镜像（从配置现算，不读任何全局表）。
+    pub fn known_domains(&self) -> Vec<String> {
+        zlib_eapi::known_domains_with(&self.ctx.trusted_mirrors())
     }
 
     /// 当前生效的域名：已保存会话的域名 > 首选域名 > 内置默认。
-    pub fn current_domain() -> String {
-        if let Ok(session) = zlib_config::load_session() {
+    pub fn current_domain(&self) -> String {
+        if let Ok(session) = self.ctx.store().load_session() {
             if !session.cookies.is_empty() && !session.domain.is_empty() {
                 return session.domain;
             }
         }
-        SettingsService::preferred_domain().unwrap_or_else(|| DEFAULT_DOMAIN.to_string())
+        self.ctx
+            .settings()
+            .preferred_domain()
+            .unwrap_or_else(|| DEFAULT_DOMAIN.to_string())
     }
 
-    /// 探测一个域名。代理沿用 `ZLIB_PROXY`；`eapi=true` 时探测 `/eapi/info/domains`，
-    /// 只有这样才能确认对方“真的是 Z-Library”（见 `DomainCheck::zlib_eapi`）。
-    pub async fn probe(domain: &str, eapi: bool) -> DomainCheck {
+    /// 探测一个域名。代理沿用设置里的显式代理（`ZLIB_PROXY`）；`eapi=true` 时探测
+    /// `/eapi/info/domains`，只有这样才能确认对方“真的是 Z-Library”（见 `DomainCheck::zlib_eapi`）。
+    pub async fn probe(&self, domain: &str, eapi: bool) -> DomainCheck {
         let opts = ProbeOptions {
-            proxy: std::env::var("ZLIB_PROXY").ok(),
-            path: eapi.then(|| zlib_core::probe::EAPI_DOMAINS_INFO_PATH.to_string()),
+            proxy: self
+                .ctx
+                .resolved_settings()
+                .proxy
+                .explicit()
+                .map(str::to_string),
+            path: eapi.then(|| zlib_eapi::probe::EAPI_DOMAINS_INFO_PATH.to_string()),
         };
-        zlib_core::probe_domain(domain, &opts).await
+        zlib_eapi::probe_domain(domain, &opts).await
     }
 
     /// 并发探测一批域名，结果**按传入顺序**返回。
     ///
     /// 命令行的 `doctor` 和 MCP 的 `check_domains` 都要这个，所以放在用例层：
     /// 两个前端不能互相依赖，各写一份的话并发和 panic 处理就会慢慢分叉。
-    pub async fn probe_all(domains: Vec<String>, eapi: bool) -> Vec<DomainCheck> {
-        probe_all_with(domains, move |domain| async move {
-            Self::probe(&domain, eapi).await
+    pub async fn probe_all(&self, domains: Vec<String>, eapi: bool) -> Vec<DomainCheck> {
+        // 每个探测任务各自持有一份上下文（克隆只复制一个 Arc），这样任务才能是 `'static` 的。
+        let ctx = AppContext::clone(self.ctx);
+        probe_all_with(domains, move |domain| {
+            let ctx = AppContext::clone(&ctx);
+            async move { ctx.domains().probe(&domain, eapi).await }
         })
         .await
     }
 }
 
-/// [`DomainService::probe_all`] 的实现。探测函数作为参数传入，测试可以换成不联网的替身。
+/// [`DomainApi::probe_all`] 的实现。探测函数作为参数传入，测试可以换成不联网的替身。
 async fn probe_all_with<F, Fut>(domains: Vec<String>, probe: F) -> Vec<DomainCheck>
 where
     F: Fn(String) -> Fut,
@@ -75,11 +95,17 @@ where
 mod tests {
     use std::time::Duration;
 
-    use zlib_core::DomainStatus;
+    use zlib_eapi::DomainStatus;
 
     use super::*;
 
-    /// 测试替身：`DomainCheck::new` 在 zlib-core 里是私有的，字段是公开的。
+    fn context() -> (tempfile::TempDir, AppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let ctx = AppContext::for_tests(root.path());
+        (root, ctx)
+    }
+
+    /// 测试替身：`DomainCheck::new` 在 zlib-eapi 里是私有的，字段是公开的。
     fn check(domain: &str) -> DomainCheck {
         DomainCheck {
             domain: domain.to_string(),
@@ -122,7 +148,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_empty_batch_is_an_empty_result() {
-        assert!(DomainService::probe_all(Vec::new(), true).await.is_empty());
+        let (_root, ctx) = context();
+        assert!(ctx.domains().probe_all(Vec::new(), true).await.is_empty());
     }
 
     #[tokio::test]
@@ -132,7 +159,8 @@ mod tests {
         let domains: Vec<String> = ["not a url", "ftp://example.test"]
             .map(String::from)
             .to_vec();
-        let checks = DomainService::probe_all(domains, true).await;
+        let (_root, ctx) = context();
+        let checks = ctx.domains().probe_all(domains, true).await;
         assert_eq!(checks.len(), 2);
         assert!(checks.iter().all(|c| !c.is_usable()));
         assert!(
@@ -141,5 +169,48 @@ mod tests {
                 .all(|c| c.detail.contains("absolute HTTP URL")),
             "{checks:?}"
         );
+    }
+
+    #[test]
+    fn known_domains_follow_the_current_trusted_mirrors() {
+        // 加一个镜像，候选列表立刻多一项；删掉，立刻少一项。没有任何"刷新全局表"的步骤。
+        let (_root, ctx) = context();
+        let builtin = ctx.domains().known_domains().len();
+
+        let origin = ctx.settings().add_user_mirror("mirror.example").unwrap();
+        let with_mirror = ctx.domains().known_domains();
+        assert_eq!(with_mirror.len(), builtin + 1);
+        assert_eq!(with_mirror.last(), Some(&origin));
+
+        ctx.settings().remove_user_mirror(&origin).unwrap();
+        assert_eq!(ctx.domains().known_domains().len(), builtin);
+    }
+
+    #[test]
+    fn the_current_domain_prefers_a_live_session_then_the_preference_then_the_default() {
+        let (_root, ctx) = context();
+        assert_eq!(ctx.domains().current_domain(), DEFAULT_DOMAIN);
+
+        ctx.settings().set_preferred_domain("https://z-lib.fm").unwrap();
+        assert_eq!(ctx.domains().current_domain(), "https://z-lib.fm");
+
+        let logged_in = zlib_config::Session {
+            cookies: std::collections::HashMap::from([("remix_userid".to_string(), "1".to_string())]),
+            domain: "https://z-lib.sk".to_string(),
+        };
+        ctx.store().save_session(&logged_in).unwrap();
+        assert_eq!(ctx.domains().current_domain(), "https://z-lib.sk");
+    }
+
+    #[test]
+    fn a_session_without_cookies_does_not_decide_the_current_domain() {
+        let (_root, ctx) = context();
+        ctx.settings().set_preferred_domain("https://z-lib.fm").unwrap();
+        let logged_out = zlib_config::Session {
+            cookies: std::collections::HashMap::new(),
+            domain: "https://z-lib.sk".to_string(),
+        };
+        ctx.store().save_session(&logged_out).unwrap();
+        assert_eq!(ctx.domains().current_domain(), "https://z-lib.fm");
     }
 }

@@ -1,7 +1,7 @@
 //! MCP 服务器（库）：通过 stdio 提供 MCP 服务，给 Claude Code、Codex 这类 agent 用。
 //! 可执行文件是 `crates/zlib` 里的 `zlib`，用 `zlib mcp` 启动。
 //!
-//! 只依赖 `zlib-app`（和领域类型 `zlib-core`），**不依赖** `zlib-cli` / `zlib-tui`
+//! 只依赖 `zlib-app`（以及经由 `zlib-eapi` 重导出的领域类型），**不依赖** `zlib-cli` / `zlib-tui`
 //! ——三个前端是兄弟关系，这由 `zlib-guard` 的架构测试强制。Go 版本里 MCP 直接复用
 //! CLI 包的内部函数，这里通过 `zlib-app` 的用例层把这层耦合切断了。
 //!
@@ -17,6 +17,7 @@ mod tools;
 use std::fmt;
 
 use tracing::level_filters::LevelFilter;
+use zlib_app::AppContext;
 
 use crate::policy::{Policy, resolve_allowed_dir};
 
@@ -159,10 +160,13 @@ impl fmt::Display for RunError {
 impl std::error::Error for RunError {}
 
 /// 启动前的所有"用户给错了"类问题，并初始化日志。
-fn prepare(args: &McpArgs) -> Result<Policy, String> {
-    let settings = Settings::resolve(args, |name| std::env::var(name).ok())?;
+///
+/// 环境变量取自应用上下文里的环境快照（启动器读一次，见 `zlib-config::EnvSnapshot`），
+/// 家目录（`--allowed-dir ~/books` 里的 `~`）也取自上下文：这个 crate 不再自己读进程环境。
+fn prepare(ctx: &AppContext, args: &McpArgs) -> Result<Policy, String> {
+    let settings = Settings::resolve(args, |name| ctx.env().get(name).map(str::to_string))?;
     let level = parse_log_level(&settings.log_level)?;
-    let allowed_dir = resolve_allowed_dir(&settings.allowed_dir)?;
+    let allowed_dir = resolve_allowed_dir(ctx.home_dir(), &settings.allowed_dir)?;
 
     // 日志只能写 stderr：stdout 是协议通道，多一个字节客户端就可能解析失败。
     // `try_init`：已经有全局订阅者时（例如被别的程序嵌入）不 panic，沿用它。
@@ -182,12 +186,12 @@ fn prepare(args: &McpArgs) -> Result<Policy, String> {
 }
 
 /// 在 stdin / stdout 上提供 MCP 服务，直到客户端关闭输入或收到 Ctrl-C。
-pub async fn run(args: McpArgs) -> Result<(), RunError> {
-    let policy = prepare(&args).map_err(RunError::Usage)?;
+pub async fn run(ctx: &AppContext, args: McpArgs) -> Result<(), RunError> {
+    let policy = prepare(ctx, &args).map_err(RunError::Usage)?;
 
-    tracing::info!(version = zlib_core::VERSION, "starting MCP server on stdio");
+    tracing::info!(version = zlib_eapi::VERSION, "starting MCP server on stdio");
     tokio::select! {
-        result = protocol::serve(tokio::io::stdin(), tokio::io::stdout(), policy) => result.map_err(RunError::Io),
+        result = protocol::serve(tokio::io::stdin(), tokio::io::stdout(), policy, ctx.clone()) => result.map_err(RunError::Io),
         // Ctrl-C / 终止信号：立刻退出，不等宽限期。
         _ = tokio::signal::ctrl_c() => Ok(()),
     }
@@ -363,7 +367,45 @@ mod tests {
     #[test]
     fn a_bad_log_level_is_a_usage_error_before_anything_starts() {
         // 参数本身就能触发用法错误，且发生在日志初始化和读 stdin 之前。
-        let err = prepare(&cli(&["--log-level", "loud"])).unwrap_err();
+        let root = tempfile::tempdir().unwrap();
+        let ctx = AppContext::for_tests(root.path());
+        let err = prepare(&ctx, &cli(&["--log-level", "loud"])).unwrap_err();
         assert!(err.contains("--log-level"), "{err}");
+    }
+
+    // ---- prepare：环境和家目录取自应用上下文，而不是进程 ---------------------------
+
+    #[test]
+    fn prepare_takes_the_environment_and_home_from_the_context_not_the_process() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("home").join("books")).unwrap();
+        let ctx = AppContext::for_tests_with_env(
+            root.path(),
+            [("ZLIB_MCP_READ_ONLY", "true"), ("ZLIB_MCP_ALLOWED_DIR", "~/books")],
+        );
+
+        let policy = prepare(&ctx, &cli(&[])).unwrap();
+
+        assert!(policy.read_only);
+        // `~` 展开成上下文里的家目录，并解开符号链接成真实路径。
+        let expected = std::fs::canonicalize(root.path().join("home").join("books")).unwrap();
+        assert_eq!(policy.allowed_dir, Some(expected));
+    }
+
+    #[test]
+    fn prepare_reports_an_invalid_environment_value_by_name() {
+        let root = tempfile::tempdir().unwrap();
+        let ctx = AppContext::for_tests_with_env(root.path(), [("ZLIB_MCP_READ_ONLY", "maybe")]);
+        let err = prepare(&ctx, &cli(&[])).unwrap_err();
+        assert!(err.contains("ZLIB_MCP_READ_ONLY") && err.contains("maybe"), "{err}");
+    }
+
+    #[test]
+    fn prepare_ignores_variables_the_context_does_not_carry() {
+        // 上下文里的环境快照只带 `ZLIB_*` 和代理变量；一个没有设置的开关就是默认值。
+        let root = tempfile::tempdir().unwrap();
+        let ctx = AppContext::for_tests(root.path());
+        let policy = prepare(&ctx, &cli(&[])).unwrap();
+        assert!(!policy.read_only && policy.allowed_dir.is_none());
     }
 }

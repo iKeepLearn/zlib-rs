@@ -1,7 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/zlib-core",
+    "crates/zlib-domain",
+    "crates/zlib-eapi",
     "crates/zlib-config",
     "crates/zlib-metasource",
     "crates/zlib-ebookmeta",
@@ -16,10 +17,10 @@ members = [
 ]
 
 # 整个 workspace 共享的二进制/库元数据与 lint 基线，各 crate 用 `*.workspace = true` 继承，
-# 避免 Go 版本里 14 条架构规则要靠独立 guard 包+测试巡检；凡是能用 lint 表达的规则，
-# 在 Rust 里直接提升为编译期/clippy 检查项。
+# 与 Go 版本不同：能用类型系统或 lint 表达的架构规则直接提升为编译期/clippy 检查项；
+# 剩下那些靠不了类型系统的"语义约定"（依赖方向、领域层的纯度……），由 zlib-guard 的测试固化。
 [workspace.package]
-version = "0.2.3"
+version = "0.2.2"
 edition = "2024"
 license = "MIT"
 
@@ -67,7 +68,8 @@ async-trait = "0.1"
 qr2term = "0.3.3"
 
 # --- 内部 crate 相互依赖 ---
-zlib-core = { path = "crates/zlib-core" }
+zlib-domain = { path = "crates/zlib-domain" }
+zlib-eapi = { path = "crates/zlib-eapi" }
 zlib-config = { path = "crates/zlib-config" }
 zlib-metasource = { path = "crates/zlib-metasource" }
 zlib-ebookmeta = { path = "crates/zlib-ebookmeta" }

@@ -1617,24 +1617,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mimalloc"
-version = "3.7.2"
-source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.2#d152301e379fd5040408a9a1f60b4b0db9811ab4"
-dependencies = [
- "mimalloc-sys",
- "rustversion",
-]
-
-[[package]]
-name = "mimalloc-sys"
-version = "3.7.2"
-source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.2#d152301e379fd5040408a9a1f60b4b0db9811ab4"
-dependencies = [
- "cc",
- "rustversion",
-]
-
-[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4033,7 +4015,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.2.3"
+version = "0.2.2"
 
 [[package]]
 name = "yoke"
@@ -4174,25 +4156,26 @@ dependencies = [
 
 [[package]]
 name = "zlib"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "clap",
- "mimalloc",
  "serde_json",
  "tempfile",
  "tokio",
+ "zlib-app",
  "zlib-cli",
- "zlib-core",
+ "zlib-eapi",
  "zlib-mcp",
  "zlib-tui",
 ]
 
 [[package]]
 name = "zlib-app"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "dirs",
  "image",
+ "reqwest",
  "serde",
  "sha2 0.10.9",
  "tempfile",
@@ -4201,7 +4184,8 @@ dependencies = [
  "tracing",
  "url",
  "zlib-config",
- "zlib-core",
+ "zlib-domain",
+ "zlib-eapi",
  "zlib-ebookmeta",
  "zlib-metasource",
  "zlib-weread",
@@ -4209,7 +4193,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-cli"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -4217,12 +4201,13 @@ dependencies = [
  "qr2term",
  "rpassword",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "unicode-width",
  "zlib-app",
- "zlib-core",
+ "zlib-eapi",
  "zlib-ebookmeta",
  "zlib-metasource",
  "zlib-weread",
@@ -4230,7 +4215,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-config"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "dirs",
  "serde",
@@ -4240,8 +4225,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "zlib-core"
-version = "0.2.3"
+name = "zlib-domain"
+version = "0.2.2"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
+name = "zlib-eapi"
+version = "0.2.2"
 dependencies = [
  "futures",
  "reqwest",
@@ -4251,11 +4245,12 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "zlib-domain",
 ]
 
 [[package]]
 name = "zlib-ebookmeta"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "quick-xml",
  "tempfile",
@@ -4265,7 +4260,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-guard"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "syn 2.0.119",
  "toml",
@@ -4274,10 +4269,9 @@ dependencies = [
 
 [[package]]
 name = "zlib-mcp"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "clap",
- "dirs",
  "futures",
  "regex",
  "serde_json",
@@ -4287,13 +4281,12 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "zlib-app",
- "zlib-core",
- "zlib-weread",
+ "zlib-eapi",
 ]
 
 [[package]]
 name = "zlib-metasource"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -4314,7 +4307,7 @@ checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
 name = "zlib-tui"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "crossterm 0.29.0",
@@ -4325,12 +4318,12 @@ dependencies = [
  "tokio",
  "unicode-width",
  "zlib-app",
- "zlib-core",
+ "zlib-eapi",
 ]
 
 [[package]]
 name = "zlib-weread"
-version = "0.2.3"
+version = "0.2.2"
 dependencies = [
  "hex",
  "hmac",

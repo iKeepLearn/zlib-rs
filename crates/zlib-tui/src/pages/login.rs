@@ -11,7 +11,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
-use zlib_app::{LoginService, SettingsService};
+use zlib_app::AppContext;
 
 use crate::input::TextInput;
 use crate::keys;
@@ -38,8 +38,8 @@ pub struct LoginPage {
 }
 
 impl LoginPage {
-    pub fn new() -> Self {
-        let remembered = SettingsService::last_login_email();
+    pub fn new(app: &AppContext) -> Self {
+        let remembered = app.settings().last_login_email();
         Self::with_email(remembered.as_deref())
     }
 
@@ -87,8 +87,9 @@ impl LoginPage {
         let email = self.email.value().trim().to_string();
         let password = self.password.value();
         self.form_error = None;
+        let app = cx.app.clone();
         self.waiting = Some(cx.spawn(self.id, async move {
-            let result = LoginService::login(&email, &password, None).await;
+            let result = app.login().login(&email, &password, None).await;
             TaskMsg::LoggedIn(result.map(Arc::new).map_err(Arc::new))
         }));
         Nav::None
@@ -159,7 +160,7 @@ impl Page for LoginPage {
         Nav::None
     }
 
-    fn on_task(&mut self, msg: TaskMsg, _cx: &Cx) -> Nav {
+    fn on_task(&mut self, msg: TaskMsg, cx: &Cx) -> Nav {
         let TaskMsg::LoggedIn(result) = msg else {
             return Nav::None;
         };
@@ -167,7 +168,7 @@ impl Page for LoginPage {
         match result {
             Ok(client) => {
                 // 记住邮箱是尽力而为：保存失败不应让刚成功的登录显得失败。
-                let _ = SettingsService::remember_login_email(self.email.value().trim());
+                let _ = cx.app.settings().remember_login_email(self.email.value().trim());
                 Nav::LoggedIn(client)
             }
             Err(err) => {
@@ -292,6 +293,7 @@ mod tests {
             client: None,
             width: 80,
             height: 24,
+            app: crate::test_support::app(),
         }
     }
 
@@ -372,7 +374,7 @@ mod tests {
     fn failed_login_stays_on_the_form_and_refocuses_the_password() {
         let mut page = LoginPage::with_email(Some("me@example.com"));
         let err = Arc::new(zlib_app::AppError::Client(
-            zlib_core::ClientError::LoginFailed("bad credentials".into()),
+            zlib_eapi::ClientError::LoginFailed("bad credentials".into()),
         ));
         let nav = page.on_task(TaskMsg::LoggedIn(Err(err)), &cx());
         assert!(matches!(nav, Nav::None));
@@ -384,8 +386,18 @@ mod tests {
     #[tokio::test]
     async fn successful_login_navigates_with_the_client() {
         let mut page = LoginPage::with_email(Some("me@example.com"));
-        let client = Arc::new(zlib_core::Client::builder().build().unwrap());
+        let client = Arc::new(zlib_eapi::Client::builder().build().unwrap());
         let nav = page.on_task(TaskMsg::LoggedIn(Ok(client)), &cx());
         assert!(matches!(nav, Nav::LoggedIn(_)));
+    }
+
+    #[test]
+    fn the_remembered_email_comes_from_the_given_context() {
+        let root = tempfile::tempdir().unwrap();
+        let app = AppContext::for_tests(root.path());
+        assert_eq!(LoginPage::new(&app).email.value(), "");
+
+        app.settings().remember_login_email("me@example.com").unwrap();
+        assert_eq!(LoginPage::new(&app).email.value(), "me@example.com");
     }
 }

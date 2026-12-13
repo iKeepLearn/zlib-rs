@@ -6,9 +6,9 @@
 
 use std::path::PathBuf;
 
+use crate::context::AppContext;
 use crate::errors::{AppError, Result};
-use crate::weread_service::WeReadService;
-use zlib_core::Client;
+use zlib_eapi::Client;
 
 #[derive(Debug, Clone, Default)]
 pub struct DeliveryTargets {
@@ -35,9 +35,17 @@ pub struct DownloadOutcome {
     pub deliveries: Vec<DeliveryOutcome>,
 }
 
-pub struct DownloadService;
+/// 绑定到一个 [`AppContext`] 的下载服务。投递到 WeRead 时用的是这个上下文里的登录，
+/// 而不是某个全局的默认上下文。
+pub struct DownloadApi<'a> {
+    ctx: &'a AppContext,
+}
 
-impl DownloadService {
+impl<'a> DownloadApi<'a> {
+    pub(crate) fn new(ctx: &'a AppContext) -> Self {
+        Self { ctx }
+    }
+
     /// 执行一次完整的"下载 + 投递"用例。
     ///
     /// `on_progress` 只负责汇报字节进度，调用方（CLI/TUI）决定怎么渲染；
@@ -50,6 +58,7 @@ impl DownloadService {
     /// 的真实实现一致：服务端返回的文件名往往比书籍元数据更可靠
     /// （例如包含正确的扩展名）。
     pub async fn download_and_deliver(
+        &self,
         client: &Client,
         book_id: &str,
         dest_dir: &std::path::Path,
@@ -58,7 +67,7 @@ impl DownloadService {
     ) -> Result<DownloadOutcome> {
         let book = client.fetch_book(book_id).await.map_err(AppError::from)?;
         if book.download_url.is_empty() {
-            return Err(AppError::Client(zlib_core::ClientError::DownloadFailed(
+            return Err(AppError::Client(zlib_eapi::ClientError::DownloadFailed(
                 format!("no download URL available for book {book_id}"),
             )));
         }
@@ -77,7 +86,7 @@ impl DownloadService {
             deliveries.push(deliver_to_kindle(&result.file_path).await);
         }
         if targets.weread {
-            deliveries.push(deliver_to_weread(&result.file_path).await);
+            deliveries.push(deliver_to_weread(self.ctx, &result.file_path).await);
         }
 
         Ok(DownloadOutcome {
@@ -91,7 +100,7 @@ impl DownloadService {
 }
 
 async fn deliver_to_kindle(_path: &std::path::Path) -> DeliveryOutcome {
-    // 真实实现调用 zlib-core 里的 SMTP 发送逻辑（对应 Go 版本 kindle.go）。
+    // 真实实现调用 zlib-eapi 里的 SMTP 发送逻辑（对应 Go 版本 kindle.go）。
     // 骨架中直接返回"未配置"，调用方据此渲染提示。
     DeliveryOutcome {
         sent: false,
@@ -105,8 +114,8 @@ async fn deliver_to_kindle(_path: &std::path::Path) -> DeliveryOutcome {
 /// `sendDownloadedFileToWeRead` 的无 UI 路径——真正的进度渲染（纯文本/
 /// 进度条）留给调用方，这里只负责编排和把结果翻译成
 /// [`DeliveryOutcome`]。
-async fn deliver_to_weread(path: &std::path::Path) -> DeliveryOutcome {
-    match WeReadService::import_book(path, |_progress| {}).await {
+async fn deliver_to_weread(ctx: &AppContext, path: &std::path::Path) -> DeliveryOutcome {
+    match ctx.weread().import_book(path, |_progress| {}).await {
         Ok(result) => DeliveryOutcome {
             sent: true,
             target: "weread".to_string(),

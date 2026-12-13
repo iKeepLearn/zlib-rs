@@ -31,7 +31,7 @@ use crossterm::terminal::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use zlib_app::{LoginService, SettingsService};
+use zlib_app::AppContext;
 
 use crate::app::App;
 use crate::page::Event;
@@ -91,10 +91,13 @@ fn spawn_ticker(tx: UnboundedSender<Event>) {
 /// 运行时由调用方（启动器）创建。注意启动器必须在结束时用 `Runtime::shutdown_timeout`
 /// 而不是直接 drop：被中止的域名探测里，DNS 解析线程无法被取消，tokio 默认在运行时 drop
 /// 时无限等待它们——DNS 慢时按 Ctrl+C 之后进程会"卡住"。
-pub async fn run() -> Result<()> {
+///
+/// `ctx` 是启动器构造的应用上下文：配置、环境、家目录都从它来，这个 crate 不再通过
+/// 任何全局的"默认上下文"取得它们。
+pub async fn run(ctx: &AppContext) -> Result<()> {
     // 没有会话（或会话域名不再被信任）时得到 None，由 App 打开登录表单。
-    let client = LoginService::load_client().await.ok().map(Arc::new);
-    let theme = SettingsService::theme();
+    let client = ctx.login().load_client().await.ok().map(Arc::new);
+    let theme = ctx.settings().theme();
 
     // panic 时先还原终端再打印，否则 backtrace 会写进备用屏幕、随后消失。
     let default_hook = std::panic::take_hook();
@@ -104,26 +107,33 @@ pub async fn run() -> Result<()> {
     }));
 
     let mut terminal = setup_terminal()?;
-    let result = event_loop(&mut terminal, client, theme).await;
+    let result = event_loop(&mut terminal, ctx, client, theme).await;
     restore_terminal();
     result
 }
 
 async fn event_loop(
     terminal: &mut Term,
-    client: Option<Arc<zlib_core::Client>>,
+    ctx: &AppContext,
+    client: Option<Arc<zlib_eapi::Client>>,
     theme: Option<String>,
 ) -> Result<()> {
     // 探测终端支持的图片协议要向终端发查询、再从 stdin 读回应，所以必须在输入线程启动
     // 之前做（两边抢 stdin 会读到乱码）；此时已经进入原始模式和备用屏幕。
-    cover::init();
+    cover::init(ctx.settings().covers_enabled());
 
     let (tx, mut rx) = unbounded_channel();
     spawn_input_thread(tx.clone());
     spawn_ticker(tx.clone());
 
     let size = terminal.size()?;
-    let mut app = App::new(tx, client, (size.width, size.height), theme.as_deref());
+    let mut app = App::new(
+        ctx.clone(),
+        tx,
+        client,
+        (size.width, size.height),
+        theme.as_deref(),
+    );
     loop {
         terminal.draw(|frame| app.render(frame))?;
         let Some(event) = rx.recv().await else { break };
@@ -140,4 +150,20 @@ async fn event_loop(
         }
     }
     Ok(())
+}
+
+/// 测试共用的辅助：一个与真实 ~/.config 完全隔离的应用上下文。
+///
+/// 临时目录故意泄漏（`forget`）：上下文会被克隆到各个页面和后台任务里，
+/// 不值得为测试给它再加一个生命周期；体积很小，随系统的临时目录清理。
+#[cfg(test)]
+mod test_support {
+    use zlib_app::AppContext;
+
+    pub fn app() -> AppContext {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = AppContext::for_tests(dir.path());
+        std::mem::forget(dir);
+        ctx
+    }
 }

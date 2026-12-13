@@ -175,6 +175,7 @@ mod tests {
             client: None,
             width: 80,
             height: 24,
+            app: crate::test_support::app(),
         }
     }
 

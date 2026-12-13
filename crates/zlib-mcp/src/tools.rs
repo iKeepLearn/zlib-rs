@@ -14,11 +14,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
-use zlib_app::{
-    AppError, DeliveryTargets, DomainService, DownloadService, LoginService, SettingsService,
-    WeReadService,
-};
-use zlib_core::{DomainCheck, Extension, Language, OrderOption, SearchOptions};
+use zlib_app::{AppContext, AppError, DeliveryTargets};
+use zlib_eapi::{DomainCheck, Extension, Language, OrderOption, SearchOptions};
 
 use crate::args::{ArgSpec, Args, input_schema};
 use crate::output::{
@@ -364,6 +361,9 @@ impl ProgressReporter {
 pub struct ToolContext {
     pub policy: Arc<Policy>,
     pub progress: Option<ProgressReporter>,
+    /// 应用上下文：配置目录、环境、家目录都从它来。工具通过它使用各个服务，
+    /// 而不是通过任何全局的"默认上下文"。
+    pub app: AppContext,
 }
 
 /// 工具成功执行的结果。`is_error` 为真表示"主体成功了但某个后续步骤失败"
@@ -390,9 +390,11 @@ fn fail<E: Into<AppError>>(err: E) -> String {
     format_error(&err.into())
 }
 
-async fn load_client() -> Result<zlib_core::Client, String> {
+async fn load_client(ctx: &ToolContext) -> Result<zlib_eapi::Client, String> {
     // 每次调用都重新读会话：用户可能刚在终端里登录或登出，不能用进程启动时的旧状态。
-    LoginService::load_client()
+    ctx.app
+        .login()
+        .load_client()
         .await
         .map_err(|e| format_error(&e))
 }
@@ -400,16 +402,16 @@ async fn load_client() -> Result<zlib_core::Client, String> {
 /// 执行一个工具。参数必须已经按 `tool.args` 校验过。
 pub async fn run(tool: &ToolDef, ctx: &ToolContext, args: &Args) -> ToolResult {
     match tool.kind {
-        ToolKind::SearchBooks => search_books(args).await,
-        ToolKind::GetBook => get_book(args).await,
-        ToolKind::GetRecommendedBooks => get_recommended_books().await,
-        ToolKind::GetMostPopularBooks => get_most_popular_books().await,
-        ToolKind::GetSavedBooks => get_saved_books(args).await,
-        ToolKind::GetDownloadHistory => get_download_history(args).await,
-        ToolKind::GetProfile => get_profile().await,
-        ToolKind::CheckDomains => check_domains().await,
+        ToolKind::SearchBooks => search_books(ctx, args).await,
+        ToolKind::GetBook => get_book(ctx, args).await,
+        ToolKind::GetRecommendedBooks => get_recommended_books(ctx).await,
+        ToolKind::GetMostPopularBooks => get_most_popular_books(ctx).await,
+        ToolKind::GetSavedBooks => get_saved_books(ctx, args).await,
+        ToolKind::GetDownloadHistory => get_download_history(ctx, args).await,
+        ToolKind::GetProfile => get_profile(ctx).await,
+        ToolKind::CheckDomains => check_domains(ctx).await,
         ToolKind::DownloadBook => download_book(ctx, args).await,
-        ToolKind::DeleteDownloadHistory => delete_download_history(args).await,
+        ToolKind::DeleteDownloadHistory => delete_download_history(ctx, args).await,
         ToolKind::ImportToWeRead => import_to_weread(ctx, args).await,
     }
 }
@@ -491,13 +493,13 @@ fn search_options(args: &Args) -> Result<Option<SearchOptions>, String> {
     Ok((!opts.is_empty()).then_some(opts))
 }
 
-async fn search_books(args: &Args) -> ToolResult {
+async fn search_books(ctx: &ToolContext, args: &Args) -> ToolResult {
     let query = args.required_str("query");
     let opts = search_options(args)?;
     let page = to_u32(args.int("page").unwrap_or(1), "page")?;
     let count = to_u32(args.int("count").unwrap_or(DEFAULT_SEARCH_COUNT), "count")?;
 
-    let client = load_client().await?;
+    let client = load_client(ctx).await?;
     let result = client
         .search(query, page, count, opts.as_ref())
         .await
@@ -505,8 +507,8 @@ async fn search_books(args: &Args) -> ToolResult {
     Ok(ToolOutput::ok(compact_book_page(&result)))
 }
 
-async fn get_book(args: &Args) -> ToolResult {
-    let client = load_client().await?;
+async fn get_book(ctx: &ToolContext, args: &Args) -> ToolResult {
+    let client = load_client(ctx).await?;
     let book = client
         .fetch_book(args.required_str("id"))
         .await
@@ -514,34 +516,34 @@ async fn get_book(args: &Args) -> ToolResult {
     Ok(ToolOutput::ok(compact_book_details(&book)))
 }
 
-async fn get_recommended_books() -> ToolResult {
-    let client = load_client().await?;
+async fn get_recommended_books(ctx: &ToolContext) -> ToolResult {
+    let client = load_client(ctx).await?;
     let books = client.recommended_books().await.map_err(fail)?;
     Ok(ToolOutput::ok(compact_books(&books)))
 }
 
-async fn get_most_popular_books() -> ToolResult {
-    let client = load_client().await?;
+async fn get_most_popular_books(ctx: &ToolContext) -> ToolResult {
+    let client = load_client(ctx).await?;
     let books = client.most_popular_books().await.map_err(fail)?;
     Ok(ToolOutput::ok(compact_books(&books)))
 }
 
-async fn get_saved_books(args: &Args) -> ToolResult {
+async fn get_saved_books(ctx: &ToolContext, args: &Args) -> ToolResult {
     let page = to_u32(args.int("page").unwrap_or(1), "page")?;
-    let client = load_client().await?;
+    let client = load_client(ctx).await?;
     let result = client.saved_books(page).await.map_err(fail)?;
     Ok(ToolOutput::ok(compact_book_page(&result)))
 }
 
-async fn get_download_history(args: &Args) -> ToolResult {
+async fn get_download_history(ctx: &ToolContext, args: &Args) -> ToolResult {
     let page = to_u32(args.int("page").unwrap_or(1), "page")?;
-    let client = load_client().await?;
+    let client = load_client(ctx).await?;
     let result = client.download_history(page).await.map_err(fail)?;
     compact_history_page(&result, args.str("format")).map(ToolOutput::ok)
 }
 
-async fn get_profile() -> ToolResult {
-    let client = load_client().await?;
+async fn get_profile(ctx: &ToolContext) -> ToolResult {
+    let client = load_client(ctx).await?;
     let profile = client.profile().await.map_err(fail)?;
     // `UserProfile` 刻意不含任何认证凭据字段，可以整体返回。
     serde_json::to_value(&profile)
@@ -569,8 +571,12 @@ fn no_domain_message(checks: &[DomainCheck]) -> String {
     message
 }
 
-async fn check_domains() -> ToolResult {
-    let checks = DomainService::probe_all(DomainService::known_domains(), true).await;
+async fn check_domains(ctx: &ToolContext) -> ToolResult {
+    let checks = ctx
+        .app
+        .domains()
+        .probe_all(ctx.app.domains().known_domains(), true)
+        .await;
     // 只列出确认可用的：拿到了 Z-Library 自己的应答，而不是"某个返回 200 的主机"。
     let usable: Vec<&DomainCheck> = checks.iter().filter(|c| c.is_usable()).collect();
     if usable.is_empty() {
@@ -578,7 +584,7 @@ async fn check_domains() -> ToolResult {
     }
     let domains = serde_json::to_value(&usable).map_err(|e| e.to_string())?;
     Ok(ToolOutput::ok(
-        json!({ "current_domain": DomainService::current_domain(), "domains": domains }),
+        json!({ "current_domain": ctx.app.domains().current_domain(), "domains": domains }),
     ))
 }
 
@@ -630,7 +636,7 @@ fn absolute_text(path: &std::path::Path) -> String {
 
 /// 把 `file_path` 展开 `~`，并在设置了 `--allowed-dir` 时限制在其中。
 fn resolve_input_file(ctx: &ToolContext, raw: &str) -> Result<PathBuf, String> {
-    let expanded = expand_tilde(raw)?;
+    let expanded = expand_tilde(ctx.app.home_dir(), raw)?;
     match ctx.policy.allowed_dir.as_deref() {
         Some(root) => confine_to_dir(root, &expanded),
         None => Ok(expanded),
@@ -647,14 +653,15 @@ async fn download_book(ctx: &ToolContext, args: &Args) -> ToolResult {
 
     // 先解析并检查目录，再碰网络：被拒绝的目录不该白白发一次请求。
     // 目录本身由下载在确认书存在之后才创建，写错的 ID 不会留下空目录。
-    let configured = SettingsService::download_dir();
+    let configured = ctx.app.settings().download_dir();
     let dir = resolve_download_dir(
+        ctx.app.home_dir(),
         args.str("dir"),
         configured.as_deref(),
         ctx.policy.allowed_dir.as_deref(),
     )?;
 
-    let client = load_client().await?;
+    let client = load_client(ctx).await?;
 
     let mut throttle = ProgressThrottle::default();
     let reporter = ctx.progress.clone();
@@ -671,7 +678,10 @@ async fn download_book(ctx: &ToolContext, args: &Args) -> ToolResult {
         kindle: false,
         weread: send_to_weread,
     };
-    let outcome = DownloadService::download_and_deliver(&client, id, &dir, targets, on_progress)
+    let outcome = ctx
+        .app
+        .downloads()
+        .download_and_deliver(&client, id, &dir, targets, on_progress)
         .await
         .map_err(|e| format_error(&e))?;
 
@@ -703,9 +713,9 @@ async fn download_book(ctx: &ToolContext, args: &Args) -> ToolResult {
     })
 }
 
-async fn delete_download_history(args: &Args) -> ToolResult {
+async fn delete_download_history(ctx: &ToolContext, args: &Args) -> ToolResult {
     let id = args.required_str("id");
-    let client = load_client().await?;
+    let client = load_client(ctx).await?;
     client.delete_download_history(id).await.map_err(fail)?;
     Ok(ToolOutput::ok(json!({ "success": true, "id": id })))
 }
@@ -714,7 +724,10 @@ async fn import_to_weread(ctx: &ToolContext, args: &Args) -> ToolResult {
     let path = resolve_input_file(ctx, args.required_str("file_path"))?;
     // 导入进度这里不转发：WeRead 的阶段（准备 / 上传 / 处理）和字节进度
     // 与下载的 progressToken 语义不同，需要时再单独设计。
-    let result = WeReadService::import_book(&path, |_progress| {})
+    let result = ctx
+        .app
+        .weread()
+        .import_book(&path, |_progress| {})
         .await
         .map_err(|e| format_error(&e))?;
     Ok(ToolOutput::ok(json!({
@@ -741,10 +754,20 @@ mod tests {
             .unwrap_or_else(|| panic!("no tool {name}"))
     }
 
+    /// 一个与真实 ~/.config 完全隔离的应用上下文。临时目录故意泄漏（`forget`）：
+    /// 工具上下文会被传来传去，不值得为测试给它再加一个生命周期。
+    fn scratch_app() -> AppContext {
+        let dir = tempfile::tempdir().unwrap();
+        let app = AppContext::for_tests(dir.path());
+        std::mem::forget(dir);
+        app
+    }
+
     fn ctx(policy: Policy) -> ToolContext {
         ToolContext {
             policy: Arc::new(policy),
             progress: None,
+            app: scratch_app(),
         }
     }
 
@@ -1093,7 +1116,7 @@ mod tests {
     fn no_domain_message_lists_each_failure_and_hints_at_the_proxy() {
         let check = DomainCheck {
             domain: "https://z-lib.example".into(),
-            status: zlib_core::DomainStatus::NetworkError,
+            status: zlib_eapi::DomainStatus::NetworkError,
             http_status: None,
             final_url: String::new(),
             detail: "connection refused at https://z-lib.example/eapi/x?k=SECRET".into(),
@@ -1105,5 +1128,31 @@ mod tests {
         assert!(text.contains("ZLIB_PROXY"), "{text}");
         // 详情里的 URL 也要缩成 origin。
         assert!(!text.contains("SECRET"), "{text}");
+    }
+
+    // ---- 工具只使用传进来的应用上下文 ---------------------------------------------
+    //
+    // 工具只能通过 `ToolContext` 里的 `AppContext` 使用配置：没有任何全局入口可以绕过它，
+    // 所以下面这些测试是确定的，不会读到开发机上真实的会话。
+
+    #[tokio::test]
+    async fn read_tools_ask_for_a_login_when_the_given_context_has_no_session() {
+        // 以前这条路径读的是开发机上真实的会话，本机登录过结果就不一样。
+        // 现在读的是传进来的上下文：一份全新的临时配置里没有会话，结果是确定的。
+        let policy = Policy::default();
+        let t = tool(&policy, "get_profile");
+        let args = validate(&t.args, Some(json!({}))).unwrap();
+        let err = run(&t, &ctx(policy), &args).await.unwrap_err();
+        assert!(err.contains("not logged in"), "{err}");
+    }
+
+    #[test]
+    fn a_tilde_in_a_file_path_expands_to_the_context_home_not_the_real_one() {
+        let c = ctx(Policy::default());
+        let home = c.app.home_dir().expect("test contexts have a home").to_path_buf();
+        assert_eq!(
+            resolve_input_file(&c, "~/books/a.epub").unwrap(),
+            home.join("books").join("a.epub")
+        );
     }
 }

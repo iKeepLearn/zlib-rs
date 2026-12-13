@@ -1,19 +1,19 @@
 use crate::cli::WereadCommand;
 use indicatif::{HumanBytes, ProgressBar, ProgressStyle};
-use zlib_app::WeReadService;
+use zlib_app::AppContext;
 
-pub async fn run_weread(command: WereadCommand) -> anyhow::Result<()> {
+pub async fn run_weread(ctx: &AppContext, command: WereadCommand) -> anyhow::Result<()> {
     match command {
-        WereadCommand::Login => run_weread_login().await,
-        WereadCommand::Logout => run_weread_logout(),
-        WereadCommand::Import { file } => run_weread_import(&file).await,
-        WereadCommand::Whoami => run_weread_whoami().await,
+        WereadCommand::Login => run_weread_login(ctx).await,
+        WereadCommand::Logout => run_weread_logout(ctx),
+        WereadCommand::Import { file } => run_weread_import(ctx, &file).await,
+        WereadCommand::Whoami => run_weread_whoami(ctx).await,
     }
 }
 
-async fn run_weread_login() -> anyhow::Result<()> {
-    let client = WeReadService::new_login_client();
-    let qr = WeReadService::request_qr_code(&client).await?;
+async fn run_weread_login(ctx: &AppContext) -> anyhow::Result<()> {
+    let client = ctx.weread().new_login_client();
+    let qr = ctx.weread().request_qr_code(&client).await?;
     let url = qr.url.clone();
     println!("Open this link in WeChat's QR scanner, or turn it into a QR code yourself:");
     println!("  {}", url);
@@ -24,7 +24,7 @@ async fn run_weread_login() -> anyhow::Result<()> {
     println!("Waiting for confirmation…");
 
     let mut announced_scanned = false;
-    let creds = WeReadService::finish_login(&client, &qr, || {
+    let creds = ctx.weread().finish_login(&client, &qr, || {
         if !announced_scanned {
             println!("Scanned. Confirm the login in WeChat…");
             announced_scanned = true;
@@ -37,8 +37,8 @@ async fn run_weread_login() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn run_weread_logout() -> anyhow::Result<()> {
-    if WeReadService::logout()? {
+fn run_weread_logout(ctx: &AppContext) -> anyhow::Result<()> {
+    if ctx.weread().logout()? {
         println!("✓ Logged out of WeRead.");
     } else {
         println!("Not logged in to WeRead.");
@@ -46,7 +46,7 @@ fn run_weread_logout() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn run_weread_import(path: &std::path::Path) -> anyhow::Result<()> {
+async fn run_weread_import(ctx: &AppContext, path: &std::path::Path) -> anyhow::Result<()> {
     println!("Importing to WeRead: {}", path.display());
 
     let mut stage = None;
@@ -63,7 +63,7 @@ async fn run_weread_import(path: &std::path::Path) -> anyhow::Result<()> {
     );
 
     let active_bar = &spinner;
-    let result = WeReadService::import_book(path, |p: zlib_weread::ImportProgress| {
+    let result = ctx.weread().import_book(path, |p: zlib_weread::ImportProgress| {
         let changed = stage != Some(p.stage);
 
         if changed {
@@ -137,8 +137,8 @@ async fn run_weread_import(path: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn run_weread_whoami() -> anyhow::Result<()> {
-    let creds = WeReadService::whoami().await?;
+async fn run_weread_whoami(ctx: &AppContext) -> anyhow::Result<()> {
+    let creds = ctx.weread().whoami().await?;
     print_weread_account("WeRead account", &creds);
     if creds.name.is_empty() {
         println!("(WeRead returned no nickname.)");

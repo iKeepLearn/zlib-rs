@@ -6,7 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-zlib-core = { workspace = true }
+zlib-domain = { workspace = true }
+zlib-eapi = { workspace = true }
 zlib-config = { workspace = true }
 zlib-weread = { workspace = true }
 zlib-ebookmeta = { workspace = true }
@@ -20,6 +21,8 @@ dirs = { workspace = true }
 image = { workspace = true }
 # 封面缓存的文件名：URL 的 SHA-256。（0.10.x 已经在依赖树里，不会引入新版本。）
 sha2 = "0.10"
-
 [dev-dependencies]
 tempfile = { workspace = true }
+# advice 模块的测试要构造一个真实的 `reqwest::Error`（`ClientError::Network` 的字段类型），
+# 用一个非法 URL 让 `build()` 失败即可，不需要网络。
+reqwest = { workspace = true }

@@ -14,8 +14,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
-use zlib_app::{AppError, DEFAULT_DOMAIN, DomainService, LoginService, SettingsService};
-use zlib_core::{DomainCheck, parse_mirror_origin};
+use zlib_app::{AppContext, AppError, DEFAULT_DOMAIN};
+use zlib_eapi::{DomainCheck, parse_mirror_origin};
 
 use crate::input::TextInput;
 use crate::keys;
@@ -32,11 +32,12 @@ pub fn is_usable(check: &DomainCheck) -> bool {
 
 /// 切换域名：保存首选域名并（已登录时）用新域名重建客户端。
 pub fn switch_task(cx: &Cx, id: ScreenId, domain: String) -> AbortHandle {
+    let app = cx.app.clone();
     cx.spawn(id, async move {
-        let result: Result<(String, Option<Arc<zlib_core::Client>>), AppError> = async {
-            let saved = SettingsService::set_preferred_domain(&domain)?;
-            let client = if LoginService::has_session() {
-                Some(Arc::new(LoginService::load_client().await?))
+        let result: Result<(String, Option<Arc<zlib_eapi::Client>>), AppError> = async {
+            let saved = app.settings().set_preferred_domain(&domain)?;
+            let client = if app.login().has_session() {
+                Some(Arc::new(app.login().load_client().await?))
             } else {
                 None
             };
@@ -48,10 +49,11 @@ pub fn switch_task(cx: &Cx, id: ScreenId, domain: String) -> AbortHandle {
 }
 
 pub fn probe_task(cx: &Cx, id: ScreenId, index: usize, domain: String) -> AbortHandle {
+    let app = cx.app.clone();
     cx.spawn(id, async move {
         TaskMsg::Probe {
             index,
-            check: DomainService::probe(&domain, true).await,
+            check: app.domains().probe(&domain, true).await,
         }
     })
 }
@@ -79,6 +81,8 @@ enum Mode {
 
 pub struct DomainPage {
     id: ScreenId,
+    /// 应用上下文：重建行列表时读设置，创建时取自 `Cx`。
+    app: AppContext,
     /// 连接错误页打开本页时：关闭后重新执行的命令。
     resume: Option<String>,
     rows: Vec<Row>,
@@ -97,10 +101,11 @@ impl DomainPage {
     pub fn new(cx: &Cx, resume: Option<String>) -> Self {
         let mut page = Self {
             id: new_id(),
+            app: cx.app.clone(),
             resume,
             rows: Vec::new(),
             focused: None,
-            current: DomainService::current_domain(),
+            current: cx.app.domains().current_domain(),
             mode: Mode::List,
             tasks: Vec::new(),
             candidate: None,
@@ -114,7 +119,7 @@ impl DomainPage {
     }
 
     fn rebuild_rows(&mut self) {
-        let mirrors = SettingsService::user_mirrors();
+        let mirrors = self.app.settings().user_mirrors();
         let mut rows: Vec<Row> = mirrors
             .iter()
             .map(|d| Row {
@@ -123,7 +128,7 @@ impl DomainPage {
                 check: None,
             })
             .collect();
-        for d in DomainService::known_domains() {
+        for d in self.app.domains().known_domains() {
             if !mirrors.contains(&d) {
                 rows.push(Row {
                     domain: d,
@@ -286,8 +291,9 @@ impl DomainPage {
                         *checking = true;
                         *error = None;
                         let id = self.id;
+                        let app = cx.app.clone();
                         cx.spawn(id, async move {
-                            TaskMsg::MirrorChecked(DomainService::probe(&origin, true).await)
+                            TaskMsg::MirrorChecked(app.domains().probe(&origin, true).await)
                         });
                     }
                 }
@@ -372,7 +378,7 @@ impl Page for DomainPage {
                             // 刚探测过且通过：直接标为可用，避免重复请求。
                             self.rows[i].check = Some(DomainCheck {
                                 domain: origin.clone(),
-                                status: zlib_core::DomainStatus::Healthy,
+                                status: zlib_eapi::DomainStatus::Healthy,
                                 http_status: Some(200),
                                 final_url: origin.clone(),
                                 detail: String::new(),
@@ -422,18 +428,21 @@ impl Page for DomainPage {
         match action {
             Action::TrustMirror => {
                 if let Some(origin) = self.candidate.clone() {
+                    let app = cx.app.clone();
                     cx.spawn(self.id, async move {
                         TaskMsg::MirrorSaved(
-                            SettingsService::add_user_mirror(&origin).map_err(Arc::new),
+                            app.settings().add_user_mirror(&origin).map_err(Arc::new),
                         )
                     });
                 }
             }
             Action::RemoveMirror => {
                 if let Some(origin) = self.removing.clone() {
+                    let app = cx.app.clone();
                     cx.spawn(self.id, async move {
                         TaskMsg::MirrorRemoved(
-                            SettingsService::remove_user_mirror(&origin)
+                            app.settings()
+                                .remove_user_mirror(&origin)
                                 .map(|()| origin)
                                 .map_err(Arc::new),
                         )
@@ -577,7 +586,7 @@ mod tests {
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;
-    use zlib_core::DomainStatus;
+    use zlib_eapi::DomainStatus;
 
     fn th() -> Theme {
         named_theme(DEFAULT_THEME).unwrap()
@@ -590,6 +599,7 @@ mod tests {
             client: None,
             width: 100,
             height: 30,
+            app: crate::test_support::app(),
         }
     }
 
@@ -607,6 +617,7 @@ mod tests {
     fn page(rows: Vec<(&str, Group, Option<DomainCheck>)>) -> DomainPage {
         DomainPage {
             id: 1,
+            app: crate::test_support::app(),
             resume: None,
             rows: rows
                 .into_iter()
@@ -851,7 +862,7 @@ mod tests {
     #[test]
     fn switching_domain_updates_the_marker_and_propagates_the_new_client() {
         let mut p = page(vec![]);
-        let client = Arc::new(zlib_core::Client::builder().build().unwrap());
+        let client = Arc::new(zlib_eapi::Client::builder().build().unwrap());
         match p.on_task(
             TaskMsg::DomainSwitched(Ok(("https://new.example".into(), Some(client)))),
             &cx(),

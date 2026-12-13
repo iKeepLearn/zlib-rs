@@ -154,7 +154,7 @@ impl MetaService {
         };
 
         // 原子落盘：先写临时文件再 rename，失败时原文件保持不变——和
-        // zlib-config 的 write_file_atomic、zlib-core 的下载落盘遵循
+        // zlib-config 的 write_file_atomic、zlib-eapi 的下载落盘遵循
         // 同一个模式。
         let tmp_path = path.with_extension("zlib-meta.part");
         std::fs::write(&tmp_path, &written).map_err(zlib_ebookmeta::EbookMetaError::from)?;

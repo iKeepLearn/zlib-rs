@@ -14,8 +14,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use zlib_app::{AppError, SettingsService};
-use zlib_core::{Book, Client};
+use zlib_app::{AppContext, AppError};
+use zlib_eapi::{Book, Client};
 
 use crate::input::TextInput;
 use crate::keys;
@@ -56,27 +56,26 @@ pub struct DirPicker {
     input: TextInput,
     error: Option<String>,
     saving: bool,
+    /// 家目录（用来展开输入框里的 `~`），创建时取自应用上下文。
+    home: Option<PathBuf>,
 }
 
 /// 初始目录：已保存的默认目录，否则当前工作目录，再不行 `.`。
-fn initial_dir() -> PathBuf {
-    SettingsService::download_dir()
+fn initial_dir(app: &AppContext) -> PathBuf {
+    app.settings()
+        .download_dir()
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// 展开开头的 `~`。
-fn expand_home(raw: &str) -> PathBuf {
-    let home = || {
-        std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-    };
+/// 展开开头的 `~`，家目录由调用方给出（来自应用上下文）。
+/// 找不到家目录时原样返回：宁可让后面的"目录不存在"报错，也不要猜一个目录。
+fn expand_home(home: Option<&Path>, raw: &str) -> PathBuf {
     if raw == "~" {
-        return home().unwrap_or_else(|| PathBuf::from(raw));
+        return home.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(raw));
     }
     if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
-        if let Some(h) = home() {
+        if let Some(h) = home {
             return h.join(rest);
         }
     }
@@ -97,12 +96,12 @@ fn list_folders(dir: &Path) -> Result<Vec<String>, String> {
 }
 
 impl DirPicker {
-    fn base(target: Target) -> Self {
-        let dir = initial_dir();
-        Self::with_dir(target, dir)
+    fn base(app: &AppContext, target: Target) -> Self {
+        let dir = initial_dir(app);
+        Self::with_dir(target, dir, app.home_dir().map(Path::to_path_buf))
     }
 
-    fn with_dir(target: Target, dir: PathBuf) -> Self {
+    fn with_dir(target: Target, dir: PathBuf, home: Option<PathBuf>) -> Self {
         Self {
             id: new_id(),
             target,
@@ -116,19 +115,23 @@ impl DirPicker {
             offset: 0,
             error: None,
             saving: false,
+            home,
         }
     }
 
-    pub fn for_download(client: Arc<Client>, book: &Book) -> Self {
-        Self::base(Target::Download {
+    pub fn for_download(app: &AppContext, client: Arc<Client>, book: &Book) -> Self {
+        Self::base(
+            app,
+            Target::Download {
             client,
             book_ref: book.composite_id(),
             title: book.name.clone(),
-        })
+            },
+        )
     }
 
-    pub fn for_setting() -> Self {
-        Self::base(Target::Setting)
+    pub fn for_setting(app: &AppContext) -> Self {
+        Self::base(app, Target::Setting)
     }
 
     #[cfg(test)]
@@ -142,7 +145,7 @@ impl DirPicker {
         } else {
             Target::Setting
         };
-        Self::with_dir(target, dir)
+        Self::with_dir(target, dir, Some(PathBuf::from("/home/test")))
     }
 
     fn is_download(&self) -> bool {
@@ -195,8 +198,9 @@ impl DirPicker {
                 }
                 self.saving = true;
                 let dir = self.dir.clone();
+                let app = cx.app.clone();
                 cx.spawn(self.id, async move {
-                    TaskMsg::DirSaved(SettingsService::set_download_dir(&dir).map_err(Arc::new))
+                    TaskMsg::DirSaved(app.settings().set_download_dir(&dir).map_err(Arc::new))
                 });
                 Nav::None
             }
@@ -289,7 +293,7 @@ impl DirPicker {
             }
             "ctrl+c" => return Nav::Pop,
             "enter" => {
-                let path = expand_home(self.input.value().trim());
+                let path = expand_home(self.home.as_deref(), self.input.value().trim());
                 if path.as_os_str().is_empty() {
                     self.error = Some("Enter a folder path".into());
                 } else if !path.is_dir() {
@@ -561,6 +565,7 @@ mod tests {
             client: None,
             width: 90,
             height: 30,
+            app: crate::test_support::app(),
         }
     }
 
@@ -711,7 +716,7 @@ mod tests {
     fn save_failure_keeps_the_dialog_open_with_the_reason() {
         let mut p = DirPicker::at(false, PathBuf::from("/"));
         p.saving = true;
-        let err = Arc::new(AppError::Client(zlib_core::ClientError::EapiRejected(
+        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::EapiRejected(
             "disk says no".into(),
         )));
         let nav = p.on_task(TaskMsg::DirSaved(Err(err)), &cx());
@@ -756,13 +761,20 @@ mod tests {
 
     #[test]
     fn home_expansion_handles_tilde_forms() {
-        unsafe {
-            std::env::set_var("HOME", "/home/test");
-        }
-        assert_eq!(expand_home("~"), PathBuf::from("/home/test"));
-        assert_eq!(expand_home("~/Books"), PathBuf::from("/home/test/Books"));
-        assert_eq!(expand_home("/abs"), PathBuf::from("/abs"));
-        assert_eq!(expand_home("~other"), PathBuf::from("~other"));
+        // 家目录是显式传入的：测试不再需要 `unsafe { set_var("HOME", ..) }` 去改进程环境
+        //（那会影响同一进程里并行跑的其它测试）。
+        let home = Some(Path::new("/home/test"));
+        assert_eq!(expand_home(home, "~"), PathBuf::from("/home/test"));
+        assert_eq!(expand_home(home, "~/Books"), PathBuf::from("/home/test/Books"));
+        assert_eq!(expand_home(home, "/abs"), PathBuf::from("/abs"));
+        assert_eq!(expand_home(home, "~other"), PathBuf::from("~other"));
+    }
+
+    #[test]
+    fn without_a_home_directory_a_tilde_is_left_alone_instead_of_guessed() {
+        assert_eq!(expand_home(None, "~"), PathBuf::from("~"));
+        assert_eq!(expand_home(None, "~/Books"), PathBuf::from("~/Books"));
+        assert_eq!(expand_home(None, "/abs"), PathBuf::from("/abs"));
     }
 
     #[test]
@@ -776,5 +788,17 @@ mod tests {
             p.mode = Mode::Edit;
             draw(w, h, |f| p.render(f, f.area(), &th()));
         }
+    }
+
+    #[test]
+    fn the_picker_starts_in_the_saved_directory_and_takes_its_home_from_the_context() {
+        let root = tempfile::tempdir().unwrap();
+        let app = AppContext::for_tests(root.path());
+        let saved = app.settings().set_download_dir(root.path()).unwrap();
+
+        let p = DirPicker::for_setting(&app);
+
+        assert_eq!(p.dir, saved);
+        assert_eq!(p.home.as_deref(), Some(root.path().join("home").as_path()));
     }
 }

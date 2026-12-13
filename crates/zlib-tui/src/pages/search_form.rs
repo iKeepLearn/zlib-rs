@@ -11,7 +11,7 @@ use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use zlib_core::{Client, Extension, Language, OrderOption, SearchOptions};
+use zlib_eapi::{Client, Extension, Language, OrderOption, SearchOptions};
 
 use crate::input::TextInput;
 use crate::keys;
@@ -761,6 +761,7 @@ mod tests {
             client: None,
             width: 80,
             height: 24,
+            app: crate::test_support::app(),
         }
     }
 

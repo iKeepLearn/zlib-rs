@@ -1,0 +1,14 @@
+[package]
+name = "zlib-domain"
+description = "Pure domain layer: books, search options, domain trust rules, untrusted-URL rules. No I/O, no async runtime, no HTTP, no globals (enforced by zlib-guard)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# 这个 crate 的依赖是白名单：只允许 serde（序列化）、thiserror（错误类型）、url（纯解析）。
+# 任何想往这里加 tokio / reqwest / 文件系统访问的改动，都说明代码放错了层——
+# 见 crates/zlib-guard/tests/architecture.rs 的 `test_zlib_domain_is_pure`。
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }

@@ -15,8 +15,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use tokio::sync::mpsc::UnboundedSender;
-use zlib_app::{LoginService, SettingsService};
-use zlib_core::{Client, SearchOptions};
+use zlib_app::AppContext;
+use zlib_eapi::{Client, SearchOptions};
 
 use crate::home;
 use crate::keys;
@@ -44,6 +44,8 @@ struct Notice {
 }
 
 pub struct App {
+    /// 应用上下文：每次分发事件时放进 `Cx`，页面从那里取用服务。
+    app: AppContext,
     theme_name: String,
     theme: Theme,
     preview: Option<Theme>,
@@ -61,6 +63,7 @@ pub struct App {
 impl App {
     /// `theme` 是已解析的主题偏好（环境变量 > 已保存）；无效或缺省回退默认主题。
     pub fn new(
+        ctx: AppContext,
         tx: UnboundedSender<Event>,
         client: Option<Arc<Client>>,
         size: (u16, u16),
@@ -68,6 +71,7 @@ impl App {
     ) -> Self {
         let (name, resolved) = theme::resolve(theme);
         let mut app = Self {
+            app: ctx,
             theme_name: name.to_string(),
             theme: resolved,
             preview: None,
@@ -82,7 +86,7 @@ impl App {
         };
         // 没有已保存的会话：直接打开登录表单（Esc 回到未登录首页）。
         if app.client.is_none() {
-            app.stack.push(Box::new(LoginPage::new()));
+            app.stack.push(Box::new(LoginPage::new(&app.app)));
         }
         app
     }
@@ -93,6 +97,7 @@ impl App {
             client: self.client.clone(),
             width: self.size.0,
             height: self.size.1,
+            app: self.app.clone(),
         }
     }
 
@@ -173,6 +178,7 @@ impl App {
             client: self.client.clone(),
             width: self.size.0,
             height: self.size.1,
+            app: self.app.clone(),
         };
         let nav = top.on_key(key, &cx);
         self.apply(nav);
@@ -232,7 +238,7 @@ impl App {
                 Ok(()) => {
                     self.client = None;
                     self.close_all();
-                    self.stack.push(Box::new(LoginPage::new()));
+                    self.stack.push(Box::new(LoginPage::new(&self.app)));
                     self.set_notice(Tone::Success, "Logged out".into());
                 }
                 Err(e) => self.set_notice(
@@ -325,9 +331,9 @@ impl App {
         self.theme_name = canonical.to_string();
         self.theme = resolved;
         self.preview = None;
-        match SettingsService::set_theme(canonical) {
+        match self.app.settings().set_theme(canonical) {
             Ok(()) => {
-                let note = match SettingsService::theme_override() {
+                let note = match self.app.settings().theme_override() {
                     Some(env) if theme::recognized_theme(&env) != Some(canonical) => {
                         format!(
                             "Theme saved: {canonical}. ZLIB_THEME={env} overrides it next time."
@@ -360,21 +366,21 @@ impl App {
         // 不需要登录的命令。
         match name {
             "quit" | "exit" => return Nav::Quit,
-            "login" => return Nav::Push(Box::new(LoginPage::new())),
-            "theme" => return Nav::Push(Box::new(ThemePage::new(&self.theme_name))),
+            "login" => return Nav::Push(Box::new(LoginPage::new(&self.app))),
+            "theme" => return Nav::Push(Box::new(ThemePage::new(&self.app, &self.theme_name))),
             "doctor" => return Nav::Push(Box::new(DoctorPage::new(&cx))),
             "config" => {
                 return match arg {
-                    "" => Nav::Push(Box::new(ConfigPage::new())),
+                    "" => Nav::Push(Box::new(ConfigPage::new(&self.app))),
                     "domain" => Nav::Push(Box::new(DomainPage::new(&cx, None))),
-                    "download" => Nav::Push(Box::new(DownloadSettingsPage::new())),
+                    "download" => Nav::Push(Box::new(DownloadSettingsPage::new(&self.app))),
                     other => Nav::error(format!(
                         "Unknown setting: {other}. Use /config domain or /config download"
                     )),
                 };
             }
             "logout" => {
-                return if self.client.is_none() && !LoginService::has_session() {
+                return if self.client.is_none() && !self.app.login().has_session() {
                     Nav::info("You are not signed in")
                 } else {
                     Nav::Push(Box::new(ConfirmPage::new(
@@ -476,8 +482,10 @@ impl App {
 }
 
 fn cx_spawn_logout(cx: &Cx) {
+    // 后台任务要 `'static`：带一份上下文的克隆进去。
+    let app = cx.app.clone();
     cx.spawn(APP_ID, async move {
-        TaskMsg::LoggedOut(LoginService::logout().await.map_err(Arc::new))
+        TaskMsg::LoggedOut(app.login().logout().await.map_err(Arc::new))
     });
 }
 
@@ -493,12 +501,12 @@ mod tests {
     fn signed_in() -> (App, UnboundedReceiver<Event>) {
         let (tx, rx) = unbounded_channel();
         let client = Arc::new(Client::builder().build().unwrap());
-        (App::new(tx, Some(client), (100, 30), None), rx)
+        (App::new(crate::test_support::app(), tx, Some(client), (100, 30), None), rx)
     }
 
     fn signed_out() -> (App, UnboundedReceiver<Event>) {
         let (tx, rx) = unbounded_channel();
-        let mut app = App::new(tx, None, (100, 30), None);
+        let mut app = App::new(crate::test_support::app(), tx, None, (100, 30), None);
         app.close_all(); // 去掉自动打开的登录表单，回到未登录首页
         (app, rx)
     }
@@ -616,7 +624,7 @@ mod tests {
     #[test]
     fn without_a_saved_session_the_login_form_opens_immediately() {
         let (tx, _rx) = unbounded_channel();
-        let app = App::new(tx, None, (100, 30), None);
+        let app = App::new(crate::test_support::app(), tx, None, (100, 30), None);
         assert!(screen(&app).contains("Log in"));
         assert_eq!(app.stack.len(), 1);
     }
@@ -624,7 +632,7 @@ mod tests {
     #[test]
     fn esc_from_the_login_form_lands_on_the_signed_out_start_screen() {
         let (tx, _rx) = unbounded_channel();
-        let mut app = App::new(tx, None, (100, 30), None);
+        let mut app = App::new(crate::test_support::app(), tx, None, (100, 30), None);
         press(&mut app, KeyCode::Esc);
         let s = screen(&app);
         assert!(s.contains("Sign in to Z-Library"), "{s}");
@@ -879,10 +887,10 @@ mod tests {
     #[test]
     fn unknown_saved_theme_falls_back_to_the_default() {
         let (tx, _rx) = unbounded_channel();
-        let app = App::new(tx, None, (100, 30), Some("bogus"));
+        let app = App::new(crate::test_support::app(), tx, None, (100, 30), Some("bogus"));
         assert_eq!(app.theme_name, theme::DEFAULT_THEME);
         let (tx, _rx) = unbounded_channel();
-        let app = App::new(tx, None, (100, 30), Some("mocha"));
+        let app = App::new(crate::test_support::app(), tx, None, (100, 30), Some("mocha"));
         assert_eq!(app.theme_name, "catppuccin-mocha", "旧别名被识别");
     }
 
@@ -893,22 +901,22 @@ mod tests {
         let (mut app, _rx) = signed_in();
         assert!(matches!(app.dispatch("/logout"), Nav::Push(_)));
         let (tx, _rx2) = unbounded_channel();
-        let mut out = App::new(tx, None, (100, 30), None);
+        let mut out = App::new(crate::test_support::app(), tx, None, (100, 30), None);
         out.close_all();
-        // 磁盘上没有会话时，不弹确认。
-        if !LoginService::has_session() {
-            assert!(matches!(
-                out.dispatch("/logout"),
-                Nav::Notice(Tone::Info, _)
-            ));
-        }
+        // 这个上下文里没有会话：不弹确认，只提示"没有登录"。
+        // （以前这里读的是开发机上真实的会话，本机登录过就会跳过整个断言。）
+        assert!(!out.app.login().has_session());
+        assert!(matches!(
+            out.dispatch("/logout"),
+            Nav::Notice(Tone::Info, _)
+        ));
     }
 
     #[test]
     fn a_failed_logout_keeps_the_session_in_the_ui_and_reports() {
         let (mut app, _rx) = signed_in();
         let err = Arc::new(zlib_app::AppError::Client(
-            zlib_core::ClientError::SessionExpired,
+            zlib_eapi::ClientError::SessionExpired,
         ));
         app.handle(Event::Task(APP_ID, TaskMsg::LoggedOut(Err(err))));
         assert!(app.client.is_some());

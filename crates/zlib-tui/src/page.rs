@@ -18,8 +18,8 @@ use ratatui::layout::Rect;
 use ratatui_image::protocol::Protocol;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
-use zlib_app::{AppError, DownloadOutcome};
-use zlib_core::{Book, Client, CoverError, DomainCheck, UserProfile};
+use zlib_app::{AppContext, AppError, DownloadOutcome};
+use zlib_eapi::{Book, Client, CoverError, DomainCheck, UserProfile};
 
 use crate::theme::Theme;
 
@@ -157,6 +157,10 @@ pub struct Cx {
     pub client: Option<Arc<Client>>,
     pub width: u16,
     pub height: u16,
+    /// 应用上下文：配置目录、环境、家目录都从它来。页面通过它使用各个服务
+    ///（`cx.app.settings()`、`cx.app.login()`……）；没有任何全局的"默认上下文"。
+    /// 要把它带进后台任务时先克隆一份（克隆只复制一个 `Arc`）。
+    pub app: AppContext,
 }
 
 impl Cx {

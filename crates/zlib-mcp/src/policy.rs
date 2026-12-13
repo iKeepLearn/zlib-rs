@@ -38,7 +38,10 @@ impl Policy {
 
 /// 展开开头的 `~`。只认 `~` 本身和 `~/…`（`~user` 不展开，原样返回），
 /// 与 Go 版本 `expandTilde` 一致。
-pub fn expand_tilde(raw: &str) -> Result<PathBuf, String> {
+///
+/// 家目录由调用方显式给出（来自应用上下文），这个函数不再自己去问系统——
+/// 这样它才真的是模块文档里说的"不碰全局状态的纯函数"，测试也不需要开发机上有家目录。
+pub fn expand_tilde(home: Option<&Path>, raw: &str) -> Result<PathBuf, String> {
     let Some(rest) = raw.strip_prefix('~') else {
         return Ok(PathBuf::from(raw));
     };
@@ -46,8 +49,7 @@ pub fn expand_tilde(raw: &str) -> Result<PathBuf, String> {
     if !(rest.is_empty() || rest.starts_with('/') || rest.starts_with(std::path::MAIN_SEPARATOR)) {
         return Ok(PathBuf::from(raw));
     }
-    let home =
-        dirs::home_dir().ok_or_else(|| format!("cannot expand {raw:?}: no home directory"))?;
+    let home = home.ok_or_else(|| format!("cannot expand {raw:?}: no home directory"))?;
     Ok(home.join(rest.trim_start_matches(['/', std::path::MAIN_SEPARATOR])))
 }
 
@@ -57,12 +59,12 @@ pub fn expand_tilde(raw: &str) -> Result<PathBuf, String> {
 /// [`confine_to_dir`] 比较的是"解开符号链接之后"的路径，根目录本身也必须
 /// 是同一种形式，否则 `/tmp`（macOS 上是 `/private/tmp` 的链接）这类
 /// 根目录会让所有合法路径都被误判为"在目录之外"。
-pub fn resolve_allowed_dir(raw: &str) -> Result<Option<PathBuf>, String> {
+pub fn resolve_allowed_dir(home: Option<&Path>, raw: &str) -> Result<Option<PathBuf>, String> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Ok(None);
     }
-    let expanded = expand_tilde(raw)?;
+    let expanded = expand_tilde(home, raw)?;
     let real =
         std::fs::canonicalize(&expanded).map_err(|e| format!("allowed directory {raw:?}: {e}"))?;
     if !real.is_dir() {
@@ -161,6 +163,7 @@ pub fn confine_to_dir(root: &Path, target: &Path) -> Result<PathBuf, String> {
 /// 只做解析和检查，**不创建目录**——目录由下载本身在确认书存在之后创建，
 /// 这样一个写错的书 ID 不会留下一个空目录。
 pub fn resolve_download_dir(
+    home: Option<&Path>,
     requested: Option<&str>,
     configured: Option<&Path>,
     allowed_dir: Option<&Path>,
@@ -168,7 +171,7 @@ pub fn resolve_download_dir(
     let requested = requested.map(str::trim).filter(|d| !d.is_empty());
 
     let dir = match requested {
-        Some(raw) => expand_tilde(raw)?,
+        Some(raw) => expand_tilde(home, raw)?,
         None => {
             let fallback = allowed_dir
                 .map(Path::to_path_buf)
@@ -222,37 +225,52 @@ mod tests {
 
     #[test]
     fn expand_tilde_only_touches_bare_tilde_and_tilde_slash() {
-        let home = dirs::home_dir().expect("tests need a home directory");
-        assert_eq!(expand_tilde("~").unwrap(), home);
-        assert_eq!(expand_tilde("~/books").unwrap(), home.join("books"));
+        // 家目录是显式传入的：测试不依赖开发机上有没有家目录，也不会碰到真实的。
+        let home = Path::new("/home/someone");
+        assert_eq!(expand_tilde(Some(home), "~").unwrap(), home);
+        assert_eq!(expand_tilde(Some(home), "~/books").unwrap(), home.join("books"));
         // 不是当前用户的主目录写法：原样返回，不要擅自展开。
         assert_eq!(
-            expand_tilde("~other/books").unwrap(),
+            expand_tilde(Some(home), "~other/books").unwrap(),
             PathBuf::from("~other/books")
         );
-        assert_eq!(expand_tilde("/abs/~/x").unwrap(), PathBuf::from("/abs/~/x"));
-        assert_eq!(expand_tilde("").unwrap(), PathBuf::from(""));
+        assert_eq!(
+            expand_tilde(Some(home), "/abs/~/x").unwrap(),
+            PathBuf::from("/abs/~/x")
+        );
+        assert_eq!(expand_tilde(Some(home), "").unwrap(), PathBuf::from(""));
+    }
+
+    #[test]
+    fn expanding_a_tilde_without_a_home_directory_is_an_error_but_other_paths_are_fine() {
+        // 失败模式：没有家目录时不能猜一个目录，更不能悄悄把 `~` 当成当前目录下的文件夹名。
+        let err = expand_tilde(None, "~/books").unwrap_err();
+        assert!(err.contains("no home directory"), "{err}");
+        assert!(expand_tilde(None, "~").is_err());
+        // 不含 `~` 的路径根本不需要家目录。
+        assert_eq!(expand_tilde(None, "/srv/books").unwrap(), PathBuf::from("/srv/books"));
+        assert_eq!(expand_tilde(None, "~other/x").unwrap(), PathBuf::from("~other/x"));
     }
 
     #[test]
     fn empty_allowed_dir_means_unconfined_and_bad_ones_are_rejected() {
-        assert_eq!(resolve_allowed_dir("").unwrap(), None);
-        assert_eq!(resolve_allowed_dir("   ").unwrap(), None);
+        assert_eq!(resolve_allowed_dir(None, "").unwrap(), None);
+        assert_eq!(resolve_allowed_dir(None, "   ").unwrap(), None);
 
         let (_tmp, real) = root();
         assert_eq!(
-            resolve_allowed_dir(real.to_str().unwrap()).unwrap(),
+            resolve_allowed_dir(None, real.to_str().unwrap()).unwrap(),
             Some(real.clone())
         );
 
         // 不存在的目录：启动时就报错，而不是等到第一次下载才发现。
         let missing = real.join("nope");
-        assert!(resolve_allowed_dir(missing.to_str().unwrap()).is_err());
+        assert!(resolve_allowed_dir(None, missing.to_str().unwrap()).is_err());
 
         // 指向文件而不是目录。
         let file = real.join("f.txt");
         std::fs::write(&file, b"x").unwrap();
-        let err = resolve_allowed_dir(file.to_str().unwrap()).unwrap_err();
+        let err = resolve_allowed_dir(None, file.to_str().unwrap()).unwrap_err();
         assert!(err.contains("not a directory"), "{err}");
     }
 
@@ -349,25 +367,25 @@ mod tests {
 
         // 不设限：dir > 配置 > 当前目录。
         assert_eq!(
-            resolve_download_dir(Some("/somewhere"), Some(&cfg), None).unwrap(),
+            resolve_download_dir(None, Some("/somewhere"), Some(&cfg), None).unwrap(),
             PathBuf::from("/somewhere")
         );
-        assert_eq!(resolve_download_dir(None, Some(&cfg), None).unwrap(), cfg);
+        assert_eq!(resolve_download_dir(None, None, Some(&cfg), None).unwrap(), cfg);
         assert_eq!(
-            resolve_download_dir(None, None, None).unwrap(),
+            resolve_download_dir(None, None, None, None).unwrap(),
             PathBuf::from(".")
         );
         // 空白的 dir 等同于没给。
         assert_eq!(
-            resolve_download_dir(Some("  "), Some(&cfg), None).unwrap(),
+            resolve_download_dir(None, Some("  "), Some(&cfg), None).unwrap(),
             cfg
         );
 
         // 设限：没给 dir 也没配置时落在 allowed_dir 本身。
-        assert_eq!(resolve_download_dir(None, None, Some(&root)).unwrap(), root);
+        assert_eq!(resolve_download_dir(None, None, None, Some(&root)).unwrap(), root);
         // 配置在 allowed_dir 里面：采用。
         assert_eq!(
-            resolve_download_dir(None, Some(&cfg), Some(&root)).unwrap(),
+            resolve_download_dir(None, None, Some(&cfg), Some(&root)).unwrap(),
             cfg
         );
     }
@@ -379,13 +397,13 @@ mod tests {
 
         // agent 改不了环境变量：配置在 root 外面时回退到 root，下载照常进行。
         assert_eq!(
-            resolve_download_dir(None, Some(&other), Some(&root)).unwrap(),
+            resolve_download_dir(None, None, Some(&other), Some(&root)).unwrap(),
             root
         );
 
         // 但 agent 显式要求 root 之外的目录，必须拒绝。
         let err =
-            resolve_download_dir(Some(other.to_str().unwrap()), None, Some(&root)).unwrap_err();
+            resolve_download_dir(None, Some(other.to_str().unwrap()), None, Some(&root)).unwrap_err();
         assert!(err.contains("outside the allowed directory"), "{err}");
     }
 
@@ -394,7 +412,7 @@ mod tests {
         let (_tmp, root) = root();
         let target = root.join("fresh/sub");
         let resolved =
-            resolve_download_dir(Some(target.to_str().unwrap()), None, Some(&root)).unwrap();
+            resolve_download_dir(None, Some(target.to_str().unwrap()), None, Some(&root)).unwrap();
         assert_eq!(resolved, target);
         // 写错书 ID 的下载不应该留下空目录：创建由下载本身负责。
         assert!(!target.exists());

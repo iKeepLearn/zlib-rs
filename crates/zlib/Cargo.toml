@@ -10,13 +10,14 @@ name = "zlib"
 path = "src/main.rs"
 
 [dependencies]
-mimalloc = { git = "https://github.com/microsoft/mimalloc", tag = "v3.7.2" }
 # 三个前端（库）。**只有这个 crate 允许依赖它们**，它们彼此之间不能互相依赖（zlib-guard 强制）。
 zlib-cli = { workspace = true }
 zlib-tui = { workspace = true }
 zlib-mcp = { workspace = true }
 # 只为了 `--version` 用同一个版本常量。
-zlib-core = { workspace = true }
+zlib-eapi = { workspace = true }
+# 组装点要构造应用上下文（读一次环境、打开配置目录）。启动器是整个工作区里唯一读进程环境的地方。
+zlib-app = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
 

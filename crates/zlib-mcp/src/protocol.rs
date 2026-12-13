@@ -23,6 +23,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use crate::args::validate;
 use crate::policy::Policy;
 use crate::tools::{self, Outbox, ProgressReporter, ToolContext, ToolDef};
+use zlib_app::AppContext;
 
 /// 支持的协议版本，新的在前。客户端请求的版本在列表里就原样回应，否则回应最新的，
 /// 由客户端决定能不能接受（MCP 规范的协商方式）。
@@ -104,6 +105,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct Server {
     policy: Arc<Policy>,
+    /// 应用上下文：每次工具调用都会拿到它的一份克隆。
+    app: AppContext,
     tools: Vec<ToolDef>,
     out: Outbox,
     /// 收到 `initialize` 之后为真。之前除 `ping` 外的请求一律拒绝。
@@ -169,7 +172,7 @@ impl Server {
             "serverInfo": {
                 "name": "zlib",
                 "title": "Z-Library",
-                "version": zlib_core::VERSION,
+                "version": zlib_eapi::VERSION,
                 "description": SERVER_DESCRIPTION,
                 "websiteUrl": WEBSITE_URL,
                 "icons": [{ "src": ICON_URL, "mimeType": "image/svg+xml", "sizes": ["any"] }],
@@ -204,6 +207,7 @@ impl Server {
         let ctx = ToolContext {
             policy: self.policy.clone(),
             progress,
+            app: self.app.clone(),
         };
 
         let started = Instant::now();
@@ -304,7 +308,12 @@ fn dispatch(server: &Arc<Server>, tasks: &mut JoinSet<()>, line: &str) {
 
 /// 在 `reader` / `writer` 上跑服务端直到输入结束。生产环境传 stdin / stdout，
 /// 测试传内存管道。
-pub async fn serve<R, W>(reader: R, mut writer: W, policy: Policy) -> std::io::Result<()>
+pub async fn serve<R, W>(
+    reader: R,
+    mut writer: W,
+    policy: Policy,
+    app: AppContext,
+) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -327,6 +336,7 @@ where
     let server = Arc::new(Server {
         tools: tools::enabled_tools(&policy),
         policy,
+        app,
         out,
         initialized: AtomicBool::new(false),
         in_flight: Mutex::new(HashMap::new()),
@@ -382,17 +392,22 @@ mod tests {
         to_server: DuplexStream,
         from_server: Lines<BufReader<DuplexStream>>,
         server: tokio::task::JoinHandle<std::io::Result<()>>,
+        /// 应用上下文的配置目录：与真实的 ~/.config 完全隔离，随 Harness 一起清理。
+        _scratch: tempfile::TempDir,
     }
 
     impl Harness {
         fn start(policy: Policy) -> Self {
             let (client_w, server_r) = duplex(64 * 1024);
             let (server_w, client_r) = duplex(64 * 1024);
-            let server = tokio::spawn(serve(server_r, server_w, policy));
+            let scratch = tempfile::tempdir().unwrap();
+            let app = AppContext::for_tests(scratch.path());
+            let server = tokio::spawn(serve(server_r, server_w, policy, app));
             Self {
                 to_server: client_w,
                 from_server: BufReader::new(client_r).lines(),
                 server,
+                _scratch: scratch,
             }
         }
 
@@ -691,7 +706,10 @@ mod tests {
         // 刚发出的请求还没来得及回复就被丢掉了。
         let (mut client_w, server_r) = duplex(64 * 1024);
         let (server_w, client_r) = duplex(64 * 1024);
-        let server = tokio::spawn(serve(server_r, server_w, Policy::default()));
+        // 与真实 ~/.config 隔离的应用上下文；`scratch` 要活到测试结束。
+        let scratch = tempfile::tempdir().unwrap();
+        let app = AppContext::for_tests(scratch.path());
+        let server = tokio::spawn(serve(server_r, server_w, Policy::default(), app));
 
         client_w
             .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
@@ -718,9 +736,11 @@ mod tests {
         let (server_w, _client_r) = duplex(1024);
         let (out, _outbox) = mpsc::unbounded_channel();
         let policy = Arc::new(Policy::default());
+        let scratch = tempfile::tempdir().unwrap();
         let server = Arc::new(Server {
             tools: tools::enabled_tools(&policy),
             policy,
+            app: AppContext::for_tests(scratch.path()),
             out,
             initialized: AtomicBool::new(false),
             in_flight: Mutex::new(HashMap::new()),

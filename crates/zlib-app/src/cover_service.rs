@@ -1,5 +1,5 @@
 //! 封面用例：取回字节 → 受限解码 → 磁盘缓存。对应 Go 版本 `zlib/cover.go` 的解码和缓存部分
-//! （网络部分在 `zlib-core::cover`）。
+//! （网络部分在 `zlib-eapi::cover`）。
 //!
 //! 封面是**不可信数据**：它来自镜像站返回的 URL，字节由任意 CDN 提供。所以：
 //! - 解码前先读尺寸、超限就拒绝，**不能**先解码再看大小——一个几百字节的 PNG
@@ -14,8 +14,8 @@ use std::time::{Duration, SystemTime};
 
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 use sha2::{Digest, Sha256};
-use zlib_core::cover::resolve_cover_url;
-use zlib_core::{Client, CoverError, MAX_COVER_BYTES};
+use zlib_eapi::cover::resolve_cover_url;
+use zlib_eapi::{Client, CoverError, MAX_COVER_BYTES};
 
 /// 单边最大像素。
 const MAX_DIMENSION: u32 = 4096;

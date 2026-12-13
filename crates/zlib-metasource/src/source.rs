@@ -2,9 +2,9 @@
 //! 一个带主机白名单的 HTTP 客户端构造器。对应 Go 版本
 //! `internal/metasource/source.go`。
 //!
-//! 安全设计延续 `zlib-core::domain_policy` 的思路：发往第三方元数据源的
+//! 安全设计延续 `zlib-domain::trust`（域名信任规则）的思路：发往第三方元数据源的
 //! 请求不带任何凭证，且重定向必须停留在显式允许的主机列表内——这和
-//! `zlib-core::Client` 里"重定向策略必须显式声明"的理念是同一个原则在
+//! `zlib-eapi::Client` 里"重定向策略必须显式声明"的理念是同一个原则在
 //! 不同 crate 里的应用。
 
 use std::time::Duration;

@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-zlib-core = { workspace = true }
+zlib-eapi = { workspace = true }
 zlib-app = { workspace = true }
 zlib-weread = { workspace = true }
 zlib-ebookmeta = { workspace = true }
@@ -21,3 +21,7 @@ tokio = { workspace = true }
 anyhow = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+# 测试用 `AppContext::for_tests(临时目录)`：命令行的测试不碰真实的 ~/.config。
+tempfile = { workspace = true }

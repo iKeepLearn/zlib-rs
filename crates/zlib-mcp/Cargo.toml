@@ -10,9 +10,7 @@ license.workspace = true
 # 触达 Z-Library，不自己拼 HTTP 请求（和 cli/tui 两个前端一样）。
 zlib-app = { workspace = true }
 # 工具输出要直接用领域类型（Book / UserProfile / SearchOptions / ClientError …）。
-zlib-core = { workspace = true }
-# 只为了在 `format_error` 里按 `WeReadError` 的具体变体给出下一步提示。
-zlib-weread = { workspace = true }
+zlib-eapi = { workspace = true }
 # io-std：stdin/stdout 的异步句柄；workspace 的共享特性集里没有它，只在需要的 crate 里追加。
 tokio = { workspace = true, features = ["io-std"] }
 # `catch_unwind`：某个工具实现 panic 时仍然要回一个 JSON-RPC 错误，
@@ -26,7 +24,6 @@ tracing-subscriber = { workspace = true }
 regex = { workspace = true }
 url = { workspace = true }
 # `~` 展开。
-dirs = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

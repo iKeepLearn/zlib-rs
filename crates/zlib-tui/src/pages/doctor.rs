@@ -8,8 +8,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
-use zlib_app::DomainService;
-use zlib_core::DomainCheck;
+use zlib_eapi::DomainCheck;
 
 use crate::keys;
 use crate::page::{Cx, Nav, Page, ScreenId, TaskMsg, new_id};
@@ -30,13 +29,13 @@ pub struct DoctorPage {
 
 impl DoctorPage {
     pub fn new(cx: &Cx) -> Self {
-        let domains = DomainService::known_domains();
+        let domains = cx.app.domains().known_domains();
         let mut page = Self {
             id: new_id(),
             results: vec![None; domains.len()],
             domains,
             focused: None,
-            current: DomainService::current_domain(),
+            current: cx.app.domains().current_domain(),
             tasks: Vec::new(),
             tick: 0,
         };
@@ -218,7 +217,7 @@ mod tests {
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;
-    use zlib_core::DomainStatus;
+    use zlib_eapi::DomainStatus;
 
     fn th() -> Theme {
         named_theme(DEFAULT_THEME).unwrap()
@@ -231,6 +230,7 @@ mod tests {
             client: None,
             width: 100,
             height: 30,
+            app: crate::test_support::app(),
         }
     }
 

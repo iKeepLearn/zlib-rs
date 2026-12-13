@@ -2,7 +2,7 @@
 //!
 //! 设计原则：这个文件里的每个命令处理函数只做三件事——解析参数、调用
 //! `zlib-app` 里的用例、把结果渲染成文本（渲染在 `output.rs`）。不出现业务编排逻辑
-//! （那些在 `zlib-app`），也不直接碰 `zlib-config`/`zlib-core` 的细节实现。
+//! （那些在 `zlib-app`），也不直接碰 `zlib-config`/`zlib-eapi` 的细节实现。
 //!
 //! 交互式界面（搜索表单、书单浏览）在 `zlib-tui`（`zlib tui`）；这里的命令都是一次性的、可脚本化的，
 //! 带 `--json` 的命令输出与 Go 版本相同的 JSON 结构。`meta`/`weread` 两个命令是本地
@@ -14,8 +14,8 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use zlib_app::{DeliveryTargets, DomainService, DownloadService, LoginService, SettingsService};
-use zlib_core::DomainCheck;
+use zlib_app::{AppContext, DeliveryTargets};
+use zlib_eapi::DomainCheck;
 
 use crate::ebookmeta;
 use crate::filters::SearchFilters;
@@ -25,7 +25,7 @@ use crate::spinner::with_spinner;
 use crate::weread;
 
 #[derive(Parser)]
-#[command(name = "zlib", version = zlib_core::VERSION, about = "Search, download, and send Z-Library books to Kindle or WeRead; look up and edit e-book metadata. For the interactive interface run `zlib tui`.")]
+#[command(name = "zlib", version = zlib_eapi::VERSION, about = "Search, download, and send Z-Library books to Kindle or WeRead; look up and edit e-book metadata. For the interactive interface run `zlib tui`.")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -255,13 +255,16 @@ fn print_list_footer(page: u32, total_pages: u32) {
     }
 }
 
-pub async fn run(cli: Cli) -> Result<()> {
-    run_command(cli.command).await
+pub async fn run(ctx: &AppContext, cli: Cli) -> Result<()> {
+    run_command(ctx, cli.command).await
 }
 
 /// 执行一个命令。启动器 `zlib` 把本 crate 的 [`Command`] 和 `tui` / `mcp` 放进同一棵命令树，
 /// 解析在启动器里完成，所以这里直接收解析好的命令，而不是整个 [`Cli`]。
-pub async fn run_command(command: Command) -> Result<()> {
+///
+/// `ctx` 是启动器构造的应用上下文：配置目录、环境快照、家目录都从它来，
+/// 这个 crate 里没有任何全局的"默认上下文"：需要什么，就在签名里写出来。
+pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
     match command {
         Command::Login {
             email,
@@ -271,7 +274,7 @@ pub async fn run_command(command: Command) -> Result<()> {
         } => {
             if let Some(file) = cookies {
                 // 导入浏览器 Cookie：不联网，只校验文件里有两个认证 Cookie 并保存会话。
-                let (domain, count) = LoginService::import_cookies(&file, domain.as_deref())?;
+                let (domain, count) = ctx.login().import_cookies(&file, domain.as_deref())?;
                 println!("✓ Imported {count} cookies for {domain}");
                 println!("  Run `zlib profile` to check that the session works.");
                 return Ok(());
@@ -279,7 +282,7 @@ pub async fn run_command(command: Command) -> Result<()> {
             // 缺哪个就问哪个；给了参数的不再问（脚本用法不受影响）。
             let email = match email {
                 Some(e) => prompt::resolve_email(&e, None)?,
-                None => prompt::ask_email(SettingsService::last_login_email().as_deref())?,
+                None => prompt::ask_email(ctx.settings().last_login_email().as_deref())?,
             };
             let password = match password {
                 Some(p) => prompt::resolve_password(&p)?,
@@ -287,16 +290,16 @@ pub async fn run_command(command: Command) -> Result<()> {
             };
             with_spinner(
                 "Signing in…",
-                LoginService::login(&email, &password, domain.as_deref()),
+                ctx.login().login(&email, &password, domain.as_deref()),
             )
             .await?;
             // 记住邮箱只是方便下次回车即用：保存失败不应让刚成功的登录显得失败。
-            let _ = SettingsService::remember_login_email(&email);
+            let _ = ctx.settings().remember_login_email(&email);
             println!("✓ Logged in as {email}");
             Ok(())
         }
         Command::Logout => {
-            LoginService::logout().await?;
+            ctx.login().logout().await?;
             println!("✓ Logged out");
             Ok(())
         }
@@ -311,7 +314,7 @@ pub async fn run_command(command: Command) -> Result<()> {
             let query = query.join(" ");
             // 先校验参数再联网：敲错 `--ext` 不该先等一次登录/网络。
             let opts = filters.to_options()?;
-            let client = LoginService::load_client().await?;
+            let client = ctx.login().load_client().await?;
             let result = with_spinner(
                 "Searching…",
                 client.search(&query, page, count, opts.as_ref()),
@@ -335,7 +338,7 @@ pub async fn run_command(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Recommended { full_title, json } => {
-            let client = LoginService::load_client().await?;
+            let client = ctx.login().load_client().await?;
             let books = with_spinner("Loading…", client.recommended_books()).await?;
             if json {
                 println!("{}", output::json_line(&output::books_json(&books)));
@@ -347,7 +350,7 @@ pub async fn run_command(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Popular { full_title, json } => {
-            let client = LoginService::load_client().await?;
+            let client = ctx.login().load_client().await?;
             let books = with_spinner("Loading…", client.most_popular_books()).await?;
             if json {
                 println!("{}", output::json_line(&output::books_json(&books)));
@@ -363,7 +366,7 @@ pub async fn run_command(command: Command) -> Result<()> {
             full_title,
             json,
         } => {
-            let client = LoginService::load_client().await?;
+            let client = ctx.login().load_client().await?;
             let result = with_spinner("Loading…", client.saved_books(page)).await?;
             if json {
                 // 与 Go 版本一致：收藏的 JSON 是书的数组。
@@ -381,7 +384,7 @@ pub async fn run_command(command: Command) -> Result<()> {
             full_title,
             json,
         } => {
-            let client = LoginService::load_client().await?;
+            let client = ctx.login().load_client().await?;
             let result = with_spinner("Loading…", client.download_history(page)).await?;
             if json {
                 println!("{}", output::json_line(&output::history_json(&result)));
@@ -394,7 +397,7 @@ pub async fn run_command(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Profile { json } => {
-            let client = LoginService::load_client().await?;
+            let client = ctx.login().load_client().await?;
             let profile = with_spinner("Loading…", client.profile()).await?;
             if json {
                 println!("{}", serde_json::to_string(&profile)?);
@@ -404,10 +407,10 @@ pub async fn run_command(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Doctor { json } => {
-            let domains = DomainService::known_domains();
-            let current = DomainService::current_domain();
+            let domains = ctx.domains().known_domains();
+            let current = ctx.domains().current_domain();
             let checks =
-                with_spinner("Checking domains…", DomainService::probe_all(domains, true)).await;
+                with_spinner("Checking domains…", ctx.domains().probe_all(domains, true)).await;
             // 只列出确认可用的（拿到了 Z-Library 自己的应答），与 Go 版本和 TUI 一致。
             let available: Vec<DomainCheck> =
                 checks.iter().filter(|c| c.is_usable()).cloned().collect();
@@ -422,10 +425,10 @@ pub async fn run_command(command: Command) -> Result<()> {
             }
             Ok(())
         }
-        Command::Mirrors { action } => run_mirrors(action).await,
-        Command::Config { action } => run_config(action.unwrap_or(ConfigAction::Show)).await,
+        Command::Mirrors { action } => run_mirrors(ctx, action).await,
+        Command::Config { action } => run_config(ctx, action.unwrap_or(ConfigAction::Show)).await,
         Command::DeleteHistory { book_id } => {
-            let client = LoginService::load_client().await?;
+            let client = ctx.login().load_client().await?;
             with_spinner("Removing…", client.delete_download_history(&book_id)).await?;
             println!("✓ Removed {book_id} from download history");
             Ok(())
@@ -436,15 +439,15 @@ pub async fn run_command(command: Command) -> Result<()> {
             send_to_kindle,
             send_to_weread,
         } => {
-            let client = LoginService::load_client().await?;
-            let dir = dir.map(|d| zlib_app::cookies::expand_tilde(&d.to_string_lossy()));
-            let dest_dir = pick_download_dir(dir, SettingsService::download_dir());
+            let client = ctx.login().load_client().await?;
+            let dir = dir.map(|d| ctx.expand_tilde(&d.to_string_lossy()));
+            let dest_dir = pick_download_dir(dir, ctx.settings().download_dir());
             let targets = DeliveryTargets {
                 kindle: send_to_kindle,
                 weread: send_to_weread,
             };
 
-            let outcome = DownloadService::download_and_deliver(
+            let outcome = ctx.downloads().download_and_deliver(
                 &client,
                 &book_id,
                 &dest_dir,
@@ -488,14 +491,14 @@ pub async fn run_command(command: Command) -> Result<()> {
             isbn,
             apply,
         } => ebookmeta::run_meta(&file, fetch, title, authors, isbn, apply).await,
-        Command::Weread { command } => weread::run_weread(command).await,
+        Command::Weread { command } => weread::run_weread(ctx, command).await,
     }
 }
 
-async fn run_mirrors(action: MirrorsAction) -> Result<()> {
+async fn run_mirrors(ctx: &AppContext, action: MirrorsAction) -> Result<()> {
     match action {
         MirrorsAction::List => {
-            let mirrors = SettingsService::user_mirrors();
+            let mirrors = ctx.settings().user_mirrors();
             if mirrors.is_empty() {
                 println!("No trusted mirrors. Add one with: zlib mirrors add https://example.org");
             } else {
@@ -506,14 +509,14 @@ async fn run_mirrors(action: MirrorsAction) -> Result<()> {
             Ok(())
         }
         MirrorsAction::Add { url, yes } => {
-            let origin = zlib_core::parse_mirror_origin(&url)?;
-            if SettingsService::user_mirrors().contains(&origin) {
+            let origin = zlib_eapi::parse_mirror_origin(&url)?;
+            if ctx.settings().user_mirrors().contains(&origin) {
                 println!("{origin} is already trusted");
                 return Ok(());
             }
             // 先探测再询问：不是 Z-Library 的主机没必要让用户做信任决定。
             let check =
-                with_spinner("Checking the mirror…", DomainService::probe(&origin, true)).await;
+                with_spinner("Checking the mirror…", ctx.domains().probe(&origin, true)).await;
             if !check.is_usable() {
                 bail!(
                     "{origin} did not answer like Z-Library ({}); not adding it",
@@ -532,45 +535,45 @@ async fn run_mirrors(action: MirrorsAction) -> Result<()> {
                     return Ok(());
                 }
             }
-            SettingsService::add_user_mirror(&origin)?;
+            ctx.settings().add_user_mirror(&origin)?;
             println!("✓ Trusted {origin}");
             Ok(())
         }
         MirrorsAction::Remove { url } => {
-            let origin = zlib_core::parse_mirror_origin(&url)?;
-            if !SettingsService::user_mirrors().contains(&origin) {
+            let origin = zlib_eapi::parse_mirror_origin(&url)?;
+            if !ctx.settings().user_mirrors().contains(&origin) {
                 bail!("{origin} is not one of your trusted mirrors (see: zlib mirrors list)");
             }
-            SettingsService::remove_user_mirror(&origin)?;
+            ctx.settings().remove_user_mirror(&origin)?;
             println!("✓ No longer trusting {origin}");
             Ok(())
         }
     }
 }
 
-async fn run_config(action: ConfigAction) -> Result<()> {
+async fn run_config(ctx: &AppContext, action: ConfigAction) -> Result<()> {
     match action {
         ConfigAction::Show => {
             let download = match (
-                SettingsService::download_dir_env(),
-                SettingsService::saved_download_dir(),
+                ctx.settings().download_dir_env(),
+                ctx.settings().saved_download_dir(),
             ) {
                 (Some(dir), _) => format!("{} (from ZLIB_DOWNLOAD_DIR)", dir.display()),
                 (None, Some(dir)) => dir.display().to_string(),
                 (None, None) => "current directory (not set)".to_string(),
             };
-            let dir = SettingsService::config_dir()
+            let dir = ctx.settings().config_dir()
                 .map(|d| d.display().to_string())
                 .unwrap_or_else(|| "unknown".to_string());
             println!(
                 "{}",
                 output::aligned(&[
                     ("Config directory", dir),
-                    ("Domain", DomainService::current_domain()),
+                    ("Domain", ctx.domains().current_domain()),
                     ("Download directory", download),
                     (
                         "Logged in",
-                        if LoginService::has_session() {
+                        if ctx.login().has_session() {
                             "yes"
                         } else {
                             "no"
@@ -582,18 +585,18 @@ async fn run_config(action: ConfigAction) -> Result<()> {
             Ok(())
         }
         ConfigAction::DownloadDir { path: None } => {
-            match SettingsService::download_dir() {
+            match ctx.settings().download_dir() {
                 Some(dir) => println!("{}", dir.display()),
                 None => println!("(not set; downloads go to the current directory)"),
             }
             Ok(())
         }
         ConfigAction::DownloadDir { path: Some(path) } => {
-            let dir = SettingsService::set_download_dir(&zlib_app::cookies::expand_tilde(
+            let dir = ctx.settings().set_download_dir(&ctx.expand_tilde(
                 &path.to_string_lossy(),
             ))?;
             println!("✓ Download directory set to {}", dir.display());
-            if let Some(env) = SettingsService::download_dir_env() {
+            if let Some(env) = ctx.settings().download_dir_env() {
                 eprintln!(
                     "note: ZLIB_DOWNLOAD_DIR={} overrides this setting",
                     env.display()
@@ -602,7 +605,7 @@ async fn run_config(action: ConfigAction) -> Result<()> {
             Ok(())
         }
         ConfigAction::Domain { url: None, .. } => {
-            println!("{}", DomainService::current_domain());
+            println!("{}", ctx.domains().current_domain());
             Ok(())
         }
         ConfigAction::Domain {
@@ -610,10 +613,10 @@ async fn run_config(action: ConfigAction) -> Result<()> {
             force,
         } => {
             // 只接受被信任的域名；换成不在列表里的先用 `zlib mirrors add`。
-            let domain = LoginService::resolve_login_domain(Some(&url))?.into_inner();
+            let domain = ctx.login().resolve_login_domain(Some(&url))?.into_inner();
             if !force {
                 let check =
-                    with_spinner("Checking the domain…", DomainService::probe(&domain, true)).await;
+                    with_spinner("Checking the domain…", ctx.domains().probe(&domain, true)).await;
                 if !check.is_usable() {
                     bail!(
                         "{domain} is not available ({}); use --force to set it anyway",
@@ -621,7 +624,7 @@ async fn run_config(action: ConfigAction) -> Result<()> {
                     );
                 }
             }
-            let saved = SettingsService::set_preferred_domain(&domain)?;
+            let saved = ctx.settings().set_preferred_domain(&domain)?;
             println!("✓ Using {saved}");
             Ok(())
         }
@@ -804,12 +807,12 @@ mod tests {
         let err = no_domain_error(&[
             check(
                 "https://a.example",
-                zlib_core::DomainStatus::NetworkError,
+                zlib_eapi::DomainStatus::NetworkError,
                 "connection failed",
             ),
             check(
                 "https://b.example",
-                zlib_core::DomainStatus::DiamWallBlocked,
+                zlib_eapi::DomainStatus::DiamWallBlocked,
                 "",
             ),
         ])
@@ -824,5 +827,166 @@ mod tests {
             err.contains("DiamWallBlocked") && err.contains("ZLIB_PROXY"),
             "{err}"
         );
+    }
+
+    // ---- 用显式上下文执行命令 ----------------------------------------------------
+    //
+    // 命令只能通过传进来的 `&AppContext` 使用配置、环境和家目录：已经没有任何全局入口可以绕过它，
+    // 所以这些测试是完全确定的，不会碰到开发机上真实的 ~/.config。
+
+    fn context() -> (tempfile::TempDir, AppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let ctx = AppContext::for_tests(root.path());
+        (root, ctx)
+    }
+
+    const COOKIES: &str = "# Netscape HTTP Cookie File\n\
+        .z-lib.gd\tTRUE\t/\tTRUE\t0\tremix_userid\t123\n\
+        .z-lib.gd\tTRUE\t/\tTRUE\t0\tremix_userkey\tsecret\n";
+
+    #[tokio::test]
+    async fn config_download_dir_saves_into_the_context_it_was_given() {
+        let (root, ctx) = context();
+        let dir = root.path().join("books");
+        std::fs::create_dir(&dir).unwrap();
+
+        run_command(
+            &ctx,
+            Command::Config {
+                action: Some(ConfigAction::DownloadDir {
+                    path: Some(dir.clone()),
+                }),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(ctx.settings().saved_download_dir(), Some(dir));
+    }
+
+    #[tokio::test]
+    async fn config_domain_with_force_saves_a_builtin_domain_without_probing() {
+        let (_root, ctx) = context();
+        run_command(
+            &ctx,
+            Command::Config {
+                action: Some(ConfigAction::Domain {
+                    url: Some("https://z-lib.fm".to_string()),
+                    force: true,
+                }),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            ctx.settings().preferred_domain().as_deref(),
+            Some("https://z-lib.fm")
+        );
+    }
+
+    #[tokio::test]
+    async fn config_domain_refuses_an_untrusted_domain_even_with_force() {
+        // `--force` 只跳过"现在能不能连上"的探测，不能绕过信任规则：
+        // 否则一句 `--force` 就能让登录凭据发往任意域名。
+        let (_root, ctx) = context();
+        let err = run_command(
+            &ctx,
+            Command::Config {
+                action: Some(ConfigAction::Domain {
+                    url: Some("https://evil.example".to_string()),
+                    force: true,
+                }),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("neither a built-in"), "{err}");
+        assert_eq!(ctx.settings().preferred_domain(), None);
+    }
+
+    #[tokio::test]
+    async fn removing_a_mirror_that_was_never_trusted_is_an_error() {
+        let (_root, ctx) = context();
+        let err = run_command(
+            &ctx,
+            Command::Mirrors {
+                action: MirrorsAction::Remove {
+                    url: "mirror.example".to_string(),
+                },
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("not one of your trusted mirrors"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn removing_a_trusted_mirror_forgets_it_at_once() {
+        let (_root, ctx) = context();
+        ctx.settings().add_user_mirror("mirror.example").unwrap();
+        assert!(ctx.parse_domain("https://mirror.example").is_ok());
+
+        run_command(
+            &ctx,
+            Command::Mirrors {
+                action: MirrorsAction::Remove {
+                    url: "mirror.example".to_string(),
+                },
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(ctx.settings().user_mirrors().is_empty());
+        assert!(ctx.parse_domain("https://mirror.example").is_err());
+    }
+
+    #[tokio::test]
+    async fn login_with_a_cookie_file_saves_the_session_in_the_given_context() {
+        let (root, ctx) = context();
+        let file = root.path().join("cookies.txt");
+        std::fs::write(&file, COOKIES).unwrap();
+        assert!(!ctx.login().has_session());
+
+        run_command(
+            &ctx,
+            Command::Login {
+                email: None,
+                password: None,
+                domain: None,
+                cookies: Some(file),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(ctx.login().has_session());
+    }
+
+    #[tokio::test]
+    async fn logout_clears_the_session_of_the_given_context_and_is_idempotent() {
+        let (root, ctx) = context();
+        let file = root.path().join("cookies.txt");
+        std::fs::write(&file, COOKIES).unwrap();
+        ctx.login().import_cookies(&file, None).unwrap();
+        assert!(ctx.login().has_session());
+
+        run_command(&ctx, Command::Logout).await.unwrap();
+        assert!(!ctx.login().has_session());
+        run_command(&ctx, Command::Logout).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn show_commands_work_without_any_saved_state() {
+        let (_root, ctx) = context();
+        run_command(&ctx, Command::Config { action: None }).await.unwrap();
+        run_command(
+            &ctx,
+            Command::Mirrors {
+                action: MirrorsAction::List,
+            },
+        )
+        .await
+        .unwrap();
     }
 }

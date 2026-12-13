@@ -19,7 +19,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
 use zlib_app::AppError;
-use zlib_core::{Book, Client, DownloadHistoryItem, SearchOptions};
+use zlib_eapi::{Book, Client, DownloadHistoryItem, SearchOptions};
 
 use crate::cover::{self, CARD_INDENT, CoverStore, Placeholder, Slot};
 use crate::keys;
@@ -908,6 +908,7 @@ impl Page for ListPage {
         match action {
             Action::DownloadSelected => match self.selected_book() {
                 Some(book) => Nav::Push(Box::new(DirPicker::for_download(
+                    &cx.app,
                     self.client.clone(),
                     &book,
                 ))),
@@ -1209,6 +1210,7 @@ mod tests {
             client: None,
             width,
             height,
+            app: crate::test_support::app(),
         }
     }
 
@@ -1474,7 +1476,7 @@ mod tests {
     #[test]
     fn failed_detail_is_remembered_and_the_list_data_stays() {
         let mut page = ready(Source::Favorites, 2, (80, 24));
-        let err = Arc::new(AppError::Client(zlib_core::ClientError::SessionExpired));
+        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::SessionExpired));
         page.on_task(
             TaskMsg::Detail {
                 key: "0:h0".into(),
@@ -1607,7 +1609,7 @@ mod tests {
     #[test]
     fn failed_delete_keeps_the_entry_and_reports_the_error() {
         let mut page = ready(Source::History, 3, (80, 24));
-        let err = Arc::new(AppError::Client(zlib_core::ClientError::EapiRejected(
+        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::EapiRejected(
             "nope".into(),
         )));
         let nav = page.on_task(TaskMsg::Deleted(Err(err)), &cx_sized(80, 24));
@@ -1698,7 +1700,7 @@ mod tests {
 
     #[test]
     fn connection_failure_shows_recovery_keys_and_resumes_the_same_search() {
-        let err = Arc::new(AppError::Client(zlib_core::ClientError::RedirectLoop));
+        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::RedirectLoop));
         let mut page = ready(
             Source::Search {
                 query: "dune".into(),
@@ -1723,7 +1725,7 @@ mod tests {
 
     #[test]
     fn non_network_failure_has_no_domain_key() {
-        let err = Arc::new(AppError::Client(zlib_core::ClientError::SessionExpired));
+        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::SessionExpired));
         let mut page = ready(Source::Favorites, 0, (80, 24));
         page.state = State::Failed(err);
         assert!(matches!(
@@ -1963,7 +1965,7 @@ mod tests {
         // 3. 失败：标签，没有图片。
         page.covers.finish(
             &url(0),
-            Err(zlib_core::CoverError::Unavailable),
+            Err(zlib_eapi::CoverError::Unavailable),
             Some(&url(0)),
         );
         let out = draw(120, 30, |f| page.render(f, f.area(), &th));
@@ -2115,7 +2117,7 @@ mod tests {
         page.on_task(
             TaskMsg::Cover {
                 url: url(1),
-                result: Err(zlib_core::CoverError::BadImage),
+                result: Err(zlib_eapi::CoverError::BadImage),
             },
             &cx_sized(120, 30),
         );

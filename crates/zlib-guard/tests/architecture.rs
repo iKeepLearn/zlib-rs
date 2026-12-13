@@ -97,10 +97,128 @@ fn test_only_main_rs_exits() {
     }
 }
 
+/// 架构分层检查：整个工作区只有启动器的 `main.rs` 可以读进程环境。
+///
+/// 环境变量是进程级的全局输入：谁都能读，意味着同一个变量会被不同的人用不同的规则解释
+///（有的 trim、有的不 trim；有的把空串当未设置、有的不当），库的构造函数会偷偷依赖开发机的环境，
+/// 测试要靠 `unsafe { set_var(..) }` 去改全局状态、互相污染。现在的约定是：启动器读一次，做成
+/// `EnvSnapshot`，放进 `AppContext`，其余代码只认这一份。
+///
+/// `clippy.toml` 里的 `disallowed-methods` 已经禁了 `std::env::*`；这条 AST 规则是兜底：
+/// 它同时覆盖 `use std::env::var` 这种导入写法，以及通过别的库间接读环境的写法
+///（`tracing_subscriber::EnvFilter::from_default_env()` 这类 clippy 的路径配置不容易稳定列出的）。
+///
+/// 唯一的例外是 `crates/zlib/src/main.rs`。
+#[test]
+fn test_only_the_launcher_main_reads_the_process_environment() {
+    /// `std::env` 里读写进程环境的函数。（`std::env::args` 是命令行参数，不在此列。）
+    const ENV_FNS: [&str; 6] = [
+        "var",
+        "var_os",
+        "vars",
+        "vars_os",
+        "set_var",
+        "remove_var",
+    ];
+    /// `tracing_subscriber::EnvFilter` 里从环境构造过滤器的函数。
+    const FILTER_FROM_ENV: [&str; 4] = [
+        "from_default_env",
+        "try_from_default_env",
+        "from_env",
+        "try_from_env",
+    ];
+
+    #[derive(Default)]
+    struct EnvVisitor {
+        found: Vec<String>,
+    }
+
+    impl EnvVisitor {
+        fn check(&mut self, segs: &[String]) {
+            let [.., parent, last] = segs else {
+                return;
+            };
+            let reads_env = parent == "env" && ENV_FNS.contains(&last.as_str());
+            let filter_from_env =
+                parent == "EnvFilter" && FILTER_FROM_ENV.contains(&last.as_str());
+            if reads_env || filter_from_env {
+                self.found.push(segs.join("::"));
+            }
+        }
+
+        /// `use` 树要展开成完整路径再检查：`use std::env::{var, vars};` 里单独的 `var` 看不出来源。
+        fn walk_use(&mut self, tree: &syn::UseTree, prefix: &mut Vec<String>) {
+            match tree {
+                syn::UseTree::Path(p) => {
+                    prefix.push(p.ident.to_string());
+                    self.walk_use(&p.tree, prefix);
+                    prefix.pop();
+                }
+                syn::UseTree::Name(n) => {
+                    prefix.push(n.ident.to_string());
+                    self.check(prefix);
+                    prefix.pop();
+                }
+                syn::UseTree::Rename(r) => {
+                    prefix.push(r.ident.to_string());
+                    self.check(prefix);
+                    prefix.pop();
+                }
+                syn::UseTree::Glob(_) => {}
+                syn::UseTree::Group(g) => {
+                    for item in &g.items {
+                        self.walk_use(item, prefix);
+                    }
+                }
+            }
+        }
+    }
+
+    impl<'ast> Visit<'ast> for EnvVisitor {
+        fn visit_path(&mut self, path: &'ast syn::Path) {
+            let segs: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+            self.check(&segs);
+            syn::visit::visit_path(self, path);
+        }
+
+        fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+            self.walk_use(&item.tree, &mut Vec::new());
+        }
+    }
+
+    let mut scanned = 0;
+    for path in all_source_files("../..") {
+        if path.ends_with("crates/zlib/src/main.rs") {
+            continue; // 唯一的例外：启动器读一次环境
+        }
+        let Ok(src) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(file) = syn::parse_file(&src) else {
+            continue;
+        };
+        let mut visitor = EnvVisitor::default();
+        visitor.visit_file(&file);
+        assert!(
+            visitor.found.is_empty(),
+            "{}: only the launcher's main.rs may read the process environment, found {:?}; \
+             take the value from AppContext::env() instead",
+            path.display(),
+            visitor.found
+        );
+        scanned += 1;
+    }
+    // 防止目录结构变了之后这个测试什么都没扫到却一直是绿的。
+    assert!(
+        scanned > 20,
+        "expected to scan the whole workspace, only scanned {scanned} files"
+    );
+}
+
 /// 对应 Go 版本 `TestThirdPartyPackagesCannotSeeTheSession`：会话/凭证相关的
-/// 类型不应被暴露给非 zlib-config/zlib-app/zlib-core 的 crate 直接构造。
+/// 类型不应被暴露给非 zlib-config/zlib-app/zlib-eapi 的 crate 直接构造。
 /// 在 Cargo workspace 里，这件事的大部分工作应该由模块可见性
-/// （不给 `Session` 字段 `pub`，只通过 `zlib-app::LoginService` 访问）来保证；
+/// （不给 `Session` 字段 `pub`，只通过 `zlib-app::LoginApi` 访问）来保证；
 /// 这里的测试作为兜底，检查没有 crate 在自己代码里重新定义同名的会话结构体
 /// 绕过统一入口。
 #[test]
@@ -142,15 +260,169 @@ fn test_gitignore_covers_target_dir() {
     );
 }
 
-/// 架构分层检查：zlib-core 不应该依赖任何前端 crate（cli/tui/mcp）或
-/// zlib-app，防止"领域层反向依赖应用层"这种循环倾向。
+/// 架构分层检查：zlib-eapi 是适配器层，不应该依赖任何前端 crate（cli/tui/mcp）或
+/// zlib-app，防止"底层反向依赖应用层"这种循环倾向。
+///
+/// 注意它**不是**最内层了：纯规则与类型已经拆到 `zlib-domain`，最内层是那里
+/// （见下面的 `test_zlib_domain_*`）。
 #[test]
-fn test_zlib_core_has_no_forbidden_dependencies() {
-    let declared = declared_dependency_names("../zlib-core/Cargo.toml");
+fn test_zlib_eapi_has_no_forbidden_dependencies() {
+    let declared = declared_dependency_names("../zlib-eapi/Cargo.toml");
     for forbidden in ["zlib-app", "zlib-cli", "zlib-tui", "zlib-mcp"] {
         assert!(
             !declared.iter().any(|d| d == forbidden),
-            "zlib-core must not depend on {forbidden}; it is the innermost domain layer"
+            "zlib-eapi must not depend on {forbidden}; it is an adapter below the application layer"
+        );
+    }
+}
+
+/// `zlib-domain` 允许声明的依赖白名单：序列化、错误类型、纯 URL 解析。
+/// 往这里加 tokio / reqwest / 任何带 I/O 的库，都说明有代码放错了层。
+const DOMAIN_ALLOWED_DEPENDENCIES: [&str; 3] = ["serde", "thiserror", "url"];
+
+/// 架构分层检查：`zlib-domain` 是最内层，只能依赖白名单里的纯库，
+/// 不能依赖任何内部 crate（包括 zlib-eapi / zlib-config）。
+///
+/// 这是"领域层可以脱离 HTTP 独立编译和测试"这件事的底线：只要这条成立，
+/// `cargo test -p zlib-domain` 就不需要网络栈、异步运行时或文件系统。
+#[test]
+fn test_zlib_domain_declares_only_whitelisted_dependencies() {
+    let declared = declared_dependency_names("../zlib-domain/Cargo.toml");
+    assert!(
+        !declared.is_empty(),
+        "zlib-domain's manifest should declare its dependencies; is the path right?"
+    );
+    for dep in &declared {
+        assert!(
+            DOMAIN_ALLOWED_DEPENDENCIES.contains(&dep.as_str()),
+            "zlib-domain must not depend on {dep}: it is the innermost, pure layer \
+             (allowed: {DOMAIN_ALLOWED_DEPENDENCIES:?})"
+        );
+    }
+}
+
+/// 架构分层检查：`zlib-domain` 的源码里不得出现 I/O、进程、线程、环境变量的访问，
+/// 也不得有 `static` 项（全局状态）。
+///
+/// 依赖白名单拦得住"引入了不该有的库"，拦不住"标准库里的副作用"
+/// （`std::env::var`、`std::fs::read`、`static X: RwLock<..>`），所以要再扫一遍 AST。
+/// 这条规则对应的正是旧实现里 `domain_policy.rs` 的问题：规则函数偷偷读进程全局表，
+/// 同一个输入的结果取决于"之前有没有人调用过旧的 install_user_mirrors"。
+#[test]
+fn test_zlib_domain_source_is_pure() {
+    #[derive(Default)]
+    struct PurityVisitor {
+        violations: Vec<String>,
+    }
+
+    impl PurityVisitor {
+        fn check_segments(&mut self, segs: &[String]) {
+            let head = segs.first().map(String::as_str);
+            let second = segs.get(1).map(String::as_str);
+            let forbidden_std =
+                head == Some("std") && matches!(second, Some("env" | "fs" | "process" | "thread"));
+            let forbidden_crate = matches!(head, Some("tokio" | "reqwest" | "futures"));
+            if forbidden_std || forbidden_crate {
+                self.violations.push(segs.join("::"));
+            }
+        }
+
+        /// `use` 树要展开成完整路径再检查：`use std::{env, fs};` 里单独的 `env` 看不出来源。
+        fn walk_use(&mut self, tree: &syn::UseTree, prefix: &mut Vec<String>) {
+            match tree {
+                syn::UseTree::Path(p) => {
+                    prefix.push(p.ident.to_string());
+                    self.walk_use(&p.tree, prefix);
+                    prefix.pop();
+                }
+                syn::UseTree::Name(n) => {
+                    prefix.push(n.ident.to_string());
+                    self.check_segments(prefix);
+                    prefix.pop();
+                }
+                syn::UseTree::Rename(r) => {
+                    prefix.push(r.ident.to_string());
+                    self.check_segments(prefix);
+                    prefix.pop();
+                }
+                syn::UseTree::Glob(_) => self.check_segments(prefix),
+                syn::UseTree::Group(g) => {
+                    for item in &g.items {
+                        self.walk_use(item, prefix);
+                    }
+                }
+            }
+        }
+    }
+
+    impl<'ast> Visit<'ast> for PurityVisitor {
+        fn visit_path(&mut self, path: &'ast syn::Path) {
+            let segs: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+            self.check_segments(&segs);
+            syn::visit::visit_path(self, path);
+        }
+
+        fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+            self.walk_use(&item.tree, &mut Vec::new());
+        }
+
+        fn visit_item_static(&mut self, item: &'ast syn::ItemStatic) {
+            self.violations.push(format!("static {}", item.ident));
+            syn::visit::visit_item_static(self, item);
+        }
+    }
+
+    let mut scanned = 0;
+    for path in all_source_files("../zlib-domain/src") {
+        let src = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+        let file = syn::parse_file(&src)
+            .unwrap_or_else(|e| panic!("failed to parse {}: {e}", path.display()));
+        let mut visitor = PurityVisitor::default();
+        visitor.visit_file(&file);
+        assert!(
+            visitor.violations.is_empty(),
+            "{}: zlib-domain must stay pure (no I/O, no env, no globals), found {:?}",
+            path.display(),
+            visitor.violations
+        );
+        scanned += 1;
+    }
+    // 防止目录结构变了之后这个测试什么都没扫到却一直是绿的。
+    assert!(
+        scanned >= 7,
+        "expected to scan every zlib-domain source file, only scanned {scanned}"
+    );
+}
+
+/// 前端已经迁移过、**不得再直接依赖**的底层 crate，按"前端 → 被禁止的依赖"逐条登记。
+///
+/// 这是一份会随迁移进度增长的清单：每当一个前端不再需要认识某个底层 crate
+///（它需要的东西改由 `zlib-app` 提供），就在这里加一行，把这个收益固化下来，
+/// 防止以后有人为了图方便又把依赖加回去。
+///
+/// - `zlib-mcp` → `zlib-weread`：微信读书错误的"下一步建议"由 `zlib_app::Advice` 统一给出，
+///   MCP 只负责把它写成 agent 能照着做的话，不再按 `WeReadError` 的具体变体判断。
+///   （测试里需要构造 `WeReadError` 时用 `zlib_app::WeReadError`。）
+/// - `zlib-mcp` → `dirs`：家目录由应用上下文提供（启动器读一次），MCP 不再自己去问系统。
+///   `--allowed-dir ~/books` 里的 `~` 通过 `ctx.home_dir()` 展开。
+const FRONTEND_FORBIDDEN_DEPENDENCIES: [(&str, &str); 2] = [
+    ("zlib-mcp", "zlib-weread"),
+    ("zlib-mcp", "dirs"),
+];
+
+#[test]
+fn test_frontends_do_not_depend_on_crates_they_were_migrated_off() {
+    for (frontend, forbidden) in FRONTEND_FORBIDDEN_DEPENDENCIES {
+        let declared = declared_dependency_names(&format!("../{frontend}/Cargo.toml"));
+        assert!(
+            !declared.is_empty(),
+            "{frontend}'s manifest should declare its dependencies; is the path right?"
+        );
+        assert!(
+            !declared.iter().any(|d| d == forbidden),
+            "{frontend} must not depend on {forbidden} directly; \
+             go through zlib-app instead (see FRONTEND_FORBIDDEN_DEPENDENCIES)"
         );
     }
 }
@@ -225,7 +497,7 @@ fn test_only_the_launcher_depends_on_frontends() {
 ///
 /// - 少了任何一个前端，对应的子命令就悄悄从二进制里消失了，而编译照样通过；
 /// - 启动器只是组装点：它依赖 `zlib-app` / `zlib-config` / `zlib-weread` 之类，说明业务逻辑
-///   正在漏进入口里。唯一允许的非前端内部依赖是 `zlib-core`（只为了拿版本常量）。
+///   正在漏进入口里。允许的非前端内部依赖只有 `zlib-eapi`（版本常量）和 `zlib-app`（构造应用上下文）。
 #[test]
 fn test_the_launcher_assembles_all_frontends_and_holds_no_business_logic() {
     let declared = declared_dependency_names("../zlib/Cargo.toml");
@@ -235,7 +507,14 @@ fn test_the_launcher_assembles_all_frontends_and_holds_no_business_logic() {
             "the launcher must depend on {frontend}, otherwise its subcommand is missing from the binary"
         );
     }
-    let allowed: Vec<&str> = FRONTENDS.iter().copied().chain(["zlib-core"]).collect();
+    // 启动器是组装点：除了前端，它还需要 `zlib-eapi`（版本常量）和 `zlib-app`
+    // （构造应用上下文：读一次环境、打开配置目录）。构造上下文是"接线"，不是业务逻辑——
+    // 业务用例仍然全在 `zlib-app` 里，启动器只调用 `AppContext::bootstrap`。
+    let allowed: Vec<&str> = FRONTENDS
+        .iter()
+        .copied()
+        .chain(["zlib-eapi", "zlib-app"])
+        .collect();
     for dep in declared.iter().filter(|d| d.starts_with("zlib")) {
         assert!(
             allowed.contains(&dep.as_str()),

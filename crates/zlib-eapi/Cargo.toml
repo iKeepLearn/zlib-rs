@@ -1,0 +1,21 @@
+[package]
+name = "zlib-eapi"
+description = "Z-Library EAPI adapter: HTTP client, wire-format parsing, download, domain probing, cover fetching, transport errors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# 纯规则与类型在 zlib-domain；这个 crate 把 Z-Library 的网络协议翻译成那些类型。
+zlib-domain = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }
+futures = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros"] }

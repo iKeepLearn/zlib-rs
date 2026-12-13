@@ -9,7 +9,12 @@
 //! 进度条、不关心 stdin/stdout 是否是终端）。`zlib-cli` / `zlib-tui` /
 //! `zlib-mcp` 三个前端 crate 都依赖 `zlib-app`，彼此互不依赖、互不感知，
 //! 这把 Go 版本里"MCP 直接复用 CLI 内部函数"的耦合从依赖图上切断。
+//!
+//! 用例通过 [`AppContext`] 使用：配置目录、环境快照、家目录都收在它里面，
+//! 由启动器构造一次，显式传给各个前端（`ctx.settings()`、`ctx.login()`……）。
 
+pub mod advice;
+pub mod context;
 pub mod cookies;
 pub mod cover_service;
 pub mod domain_service;
@@ -20,11 +25,17 @@ pub mod meta_service;
 pub mod settings_service;
 pub mod weread_service;
 
+pub use advice::{Advice, advice_of};
+pub use context::AppContext;
 pub use cover_service::{CoverCache, CoverService, decode_cover};
-pub use domain_service::DomainService;
-pub use download_service::{DeliveryOutcome, DeliveryTargets, DownloadOutcome, DownloadService};
+pub use domain_service::DomainApi;
+pub use download_service::{DeliveryOutcome, DeliveryTargets, DownloadApi, DownloadOutcome};
 pub use errors::{AppError, Result};
-pub use login_service::LoginService;
+pub use login_service::LoginApi;
 pub use meta_service::{ApplyOutcome, FetchOutcome, FileMetadata, MetaService};
-pub use settings_service::{DEFAULT_DOMAIN, SettingsService};
-pub use weread_service::WeReadService;
+pub use settings_service::{DEFAULT_DOMAIN, SettingsApi};
+pub use weread_service::WeReadApi;
+
+// 过渡期重导出：前端需要在测试里构造 `AppError::WeRead(..)`，但不应该为此直接依赖 `zlib-weread`
+// （错误的"下一步建议"已经由 `Advice` 统一给出，见 `advice` 模块）。
+pub use zlib_weread::WeReadError;

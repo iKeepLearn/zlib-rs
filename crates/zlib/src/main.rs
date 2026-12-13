@@ -9,12 +9,15 @@
 //! ```
 //!
 //! 三个前端各自是一个库，彼此不能依赖（共享的逻辑只放在 `zlib-app`）；只有这个 crate
-//! 把它们接到同一棵命令树上，所以依赖方向仍然是单向的：`zlib` → 前端 → `zlib-app` → `zlib-core`。
+//! 把它们接到同一棵命令树上，所以依赖方向仍然是单向的：`zlib` → 前端 → `zlib-app` → `zlib-eapi`。
 //!
 //! # 入口里的几个顺序约束
 //!
 //! 1. **先解析参数，再做别的**。`--help`、`--version`、用法错误由 clap 处理并退出，
-//!    不会碰终端、日志、网络。
+//!    不会碰终端、日志、网络，也不会打开配置目录。
+//!
+//!    解析完之后、进入子命令之前，**这里读一次进程环境**并构造应用上下文
+//!    （见 [`build_context`]）：整个工作区只有这个文件读环境变量，其余代码拿到的都是这一份快照。
 //! 2. **日志按子命令分别初始化**，不能在进程一启动就初始化：全局日志订阅者只能装一次，
 //!    而 `zlib mcp` 的 stdout 是协议通道（日志必须写 stderr 且级别由它自己的参数决定）、
 //!    `zlib tui` 占着终端。
@@ -28,13 +31,10 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
 #[derive(Parser)]
 #[command(
     name = "zlib",
-    version = zlib_core::VERSION,
+    version = zlib_eapi::VERSION,
     about = "Search, download, and send Z-Library books to Kindle or WeRead; look up and edit e-book metadata. \
              `zlib tui` opens the interactive interface; `zlib mcp` serves AI agents over MCP."
 )]
@@ -67,6 +67,15 @@ fn main() -> ExitCode {
     // 此时还没有碰终端、日志或网络。
     let cli = Cli::parse();
 
+    // 进程环境只在这里读一次，之后以 `&ctx` 显式交给各个前端。
+    let ctx = match build_context() {
+        Ok(ctx) => ctx,
+        Err(err) => {
+            eprintln!("zlib: {err}");
+            return ExitCode::from(1);
+        }
+    };
+
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(err) => {
@@ -74,18 +83,40 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let code = runtime.block_on(dispatch(cli.command));
+    let code = runtime.block_on(dispatch(&ctx, cli.command));
     // 不等仍在进行的阻塞任务（见文件头第 3 条）。
     runtime.shutdown_timeout(Duration::from_millis(250));
     code
 }
 
+/// 读一次进程环境，打开真实的配置目录，构造应用上下文。
+///
+/// 环境变量按 `vars_os` + 有损转换读取：遇到非 UTF-8 的无关变量不能让整个程序启动失败
+/// （`std::env::vars()` 在这种情况下会 panic）。上下文只保留 `ZLIB_*`、标准代理变量和 `RUST_LOG`，
+/// 其余一律丢弃（见 `zlib_config::EnvSnapshot`）。
+///
+/// 旧配置位置的迁移也发生在这里（每个进程一次），而不是藏在第一次读配置的深处。
+/// 找不到家目录时启动失败，并给出明确的原因。
+///
+/// **这是整个工作区里唯一允许读进程环境的函数**（clippy 的 `disallowed-methods` 和
+/// `zlib-guard` 的 AST 规则都为它留了例外，其余任何地方读环境都会失败）。
+#[allow(clippy::disallowed_methods)]
+fn build_context() -> Result<zlib_app::AppContext, zlib_app::AppError> {
+    let env = std::env::vars_os().map(|(name, value)| {
+        (
+            name.to_string_lossy().into_owned(),
+            value.to_string_lossy().into_owned(),
+        )
+    });
+    zlib_app::AppContext::bootstrap(env)
+}
+
 /// 把子命令交给对应的前端，并把它的结果翻译成退出码。
-async fn dispatch(command: Command) -> ExitCode {
+async fn dispatch(ctx: &zlib_app::AppContext, command: Command) -> ExitCode {
     match command {
         Command::Cli(command) => {
-            zlib_cli::init_tracing();
-            match zlib_cli::run_command(command).await {
+            zlib_cli::init_tracing(ctx.env().get("RUST_LOG"));
+            match zlib_cli::run_command(ctx, command).await {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(err) => {
                     eprintln!("✗ Error: {}", zlib_cli::format_cli_error(&err));
@@ -94,7 +125,7 @@ async fn dispatch(command: Command) -> ExitCode {
             }
         }
         // 终端界面不初始化日志：它占着终端，stderr 上的日志会画花界面。
-        Command::Tui => match zlib_tui::run().await {
+        Command::Tui => match zlib_tui::run(ctx).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("zlib tui: {err:#}");
@@ -102,7 +133,7 @@ async fn dispatch(command: Command) -> ExitCode {
             }
         },
         // MCP 自己按 `--log-level` 初始化日志（只写 stderr）。
-        Command::Mcp(args) => match zlib_mcp::run(args).await {
+        Command::Mcp(args) => match zlib_mcp::run(ctx, args).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("zlib mcp: {err}");
