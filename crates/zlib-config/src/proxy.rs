@@ -62,7 +62,10 @@ impl ProxySettings {
 impl fmt::Debug for ProxySettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ProxySettings")
-            .field("explicit", &self.explicit.as_deref().map(redact_credentials))
+            .field(
+                "explicit",
+                &self.explicit.as_deref().map(redact_credentials),
+            )
             .field("ambient", &self.ambient)
             .finish()
     }
@@ -130,7 +133,11 @@ mod tests {
             let p = proxy(&[(name, "http://proxy.example:3128")]);
             assert!(p.ambient(), "{name}");
             assert!(p.in_effect(), "{name}");
-            assert_eq!(p.explicit(), None, "{name} must not become the explicit proxy");
+            assert_eq!(
+                p.explicit(),
+                None,
+                "{name} must not become the explicit proxy"
+            );
         }
     }
 
@@ -170,7 +177,10 @@ mod tests {
             for value in values {
                 let pairs = [(name, value)];
                 let old = old_proxy_in_environment(|n| {
-                    pairs.iter().find(|(k, _)| *k == n).map(|(_, v)| v.to_string())
+                    pairs
+                        .iter()
+                        .find(|(k, _)| *k == n)
+                        .map(|(_, v)| v.to_string())
                 });
                 assert_eq!(old, proxy(&pairs).in_effect(), "{name}={value:?}");
             }
@@ -184,7 +194,11 @@ mod tests {
                 }
                 let pairs = [(a, "http://p:1"), (b, "  ")];
                 let old = old_proxy_in_environment(|n| {
-                    pairs.iter().rev().find(|(k, _)| *k == n).map(|(_, v)| v.to_string())
+                    pairs
+                        .iter()
+                        .rev()
+                        .find(|(k, _)| *k == n)
+                        .map(|(_, v)| v.to_string())
                 });
                 assert_eq!(old, proxy(&pairs).in_effect(), "{a} + blank {b}");
             }

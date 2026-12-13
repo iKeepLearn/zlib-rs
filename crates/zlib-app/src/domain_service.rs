@@ -27,10 +27,11 @@ impl<'a> DomainApi<'a> {
 
     /// 当前生效的域名：已保存会话的域名 > 首选域名 > 内置默认。
     pub fn current_domain(&self) -> String {
-        if let Ok(session) = self.ctx.store().load_session() {
-            if !session.cookies.is_empty() && !session.domain.is_empty() {
-                return session.domain;
-            }
+        if let Ok(session) = self.ctx.store().load_session()
+            && !session.cookies.is_empty()
+            && !session.domain.is_empty()
+        {
+            return session.domain;
         }
         self.ctx
             .settings()
@@ -191,11 +192,16 @@ mod tests {
         let (_root, ctx) = context();
         assert_eq!(ctx.domains().current_domain(), DEFAULT_DOMAIN);
 
-        ctx.settings().set_preferred_domain("https://z-lib.fm").unwrap();
+        ctx.settings()
+            .set_preferred_domain("https://z-lib.fm")
+            .unwrap();
         assert_eq!(ctx.domains().current_domain(), "https://z-lib.fm");
 
         let logged_in = zlib_config::Session {
-            cookies: std::collections::HashMap::from([("remix_userid".to_string(), "1".to_string())]),
+            cookies: std::collections::HashMap::from([(
+                "remix_userid".to_string(),
+                "1".to_string(),
+            )]),
             domain: "https://z-lib.sk".to_string(),
         };
         ctx.store().save_session(&logged_in).unwrap();
@@ -205,7 +211,9 @@ mod tests {
     #[test]
     fn a_session_without_cookies_does_not_decide_the_current_domain() {
         let (_root, ctx) = context();
-        ctx.settings().set_preferred_domain("https://z-lib.fm").unwrap();
+        ctx.settings()
+            .set_preferred_domain("https://z-lib.fm")
+            .unwrap();
         let logged_out = zlib_config::Session {
             cookies: std::collections::HashMap::new(),
             domain: "https://z-lib.sk".to_string(),

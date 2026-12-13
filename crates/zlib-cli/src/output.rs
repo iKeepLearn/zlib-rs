@@ -209,10 +209,10 @@ pub fn check_reason(check: &DomainCheck) -> String {
 pub fn book_json(book: &Book) -> Value {
     let mut value = serde_json::to_value(book).unwrap_or(Value::Null);
     let composite = book.composite_id();
-    if let Some(object) = value.as_object_mut() {
-        if !composite.is_empty() {
-            object.insert("id".to_string(), Value::String(composite));
-        }
+    if let Some(object) = value.as_object_mut()
+        && !composite.is_empty()
+    {
+        object.insert("id".to_string(), Value::String(composite));
     }
     value
 }

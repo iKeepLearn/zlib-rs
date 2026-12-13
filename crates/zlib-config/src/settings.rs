@@ -23,9 +23,7 @@
 
 use std::path::PathBuf;
 
-use crate::env::{
-    ENV_COVERS, ENV_DOWNLOAD_DIR, ENV_DOWNLOAD_RETRIES, ENV_THEME, EnvSnapshot,
-};
+use crate::env::{ENV_COVERS, ENV_DOWNLOAD_DIR, ENV_DOWNLOAD_RETRIES, ENV_THEME, EnvSnapshot};
 use crate::proxy::ProxySettings;
 use crate::session::Config;
 
@@ -87,10 +85,7 @@ impl Settings {
     pub fn resolve(config: &Config, env: &EnvSnapshot) -> Settings {
         let mut warnings = Vec::new();
 
-        let theme = pick(
-            env.get(ENV_THEME).map(str::to_string),
-            config.theme.clone(),
-        );
+        let theme = pick(env.get(ENV_THEME).map(str::to_string), config.theme.clone());
 
         let download_dir = pick(
             env.get(ENV_DOWNLOAD_DIR).map(PathBuf::from),
@@ -171,10 +166,18 @@ mod tests {
         assert_eq!((both.value.as_str(), both.source), ("dark", Source::Env));
 
         let file_only = resolve(&saved, &[]).theme.unwrap();
-        assert_eq!((file_only.value.as_str(), file_only.source), ("light", Source::File));
+        assert_eq!(
+            (file_only.value.as_str(), file_only.source),
+            ("light", Source::File)
+        );
 
-        let env_only = resolve(&Config::default(), &[(ENV_THEME, "dark")]).theme.unwrap();
-        assert_eq!((env_only.value.as_str(), env_only.source), ("dark", Source::Env));
+        let env_only = resolve(&Config::default(), &[(ENV_THEME, "dark")])
+            .theme
+            .unwrap();
+        assert_eq!(
+            (env_only.value.as_str(), env_only.source),
+            ("dark", Source::Env)
+        );
 
         assert!(resolve(&Config::default(), &[]).theme.is_none());
     }
@@ -231,14 +234,21 @@ mod tests {
         assert!(default.value);
         assert_eq!(default.source, Source::Default);
 
-        for off in ["off", "OFF", "0", "false", "False", "no", "NO", "none", "disable", "Disabled"] {
+        for off in [
+            "off", "OFF", "0", "false", "False", "no", "NO", "none", "disable", "Disabled",
+        ] {
             let c = resolve(&Config::default(), &[(ENV_COVERS, off)]).covers_enabled;
             assert!(!c.value, "{off}");
             assert_eq!(c.source, Source::Env, "{off}");
         }
         // 乱写的值保持默认开启：宁可多显示封面，也不要因为手滑把功能关掉。
         for on in ["on", "1", "true", "yes", "banana"] {
-            assert!(resolve(&Config::default(), &[(ENV_COVERS, on)]).covers_enabled.value, "{on}");
+            assert!(
+                resolve(&Config::default(), &[(ENV_COVERS, on)])
+                    .covers_enabled
+                    .value,
+                "{on}"
+            );
         }
     }
 
@@ -304,7 +314,10 @@ mod tests {
 
     #[test]
     fn proxy_settings_come_from_the_same_snapshot() {
-        let s = resolve(&Config::default(), &[("ZLIB_PROXY", "http://127.0.0.1:7890")]);
+        let s = resolve(
+            &Config::default(),
+            &[("ZLIB_PROXY", "http://127.0.0.1:7890")],
+        );
         assert_eq!(s.proxy.explicit(), Some("http://127.0.0.1:7890"));
         assert!(s.proxy.in_effect());
     }
@@ -313,7 +326,10 @@ mod tests {
     fn debug_output_of_the_whole_settings_hides_proxy_credentials() {
         let s = resolve(
             &Config::default(),
-            &[("ZLIB_PROXY", "http://user:hunter2@127.0.0.1:7890"), ("SECRET_TOKEN", "abc123")],
+            &[
+                ("ZLIB_PROXY", "http://user:hunter2@127.0.0.1:7890"),
+                ("SECRET_TOKEN", "abc123"),
+            ],
         );
         let printed = format!("{s:?}");
         assert!(!printed.contains("hunter2"), "{printed}");
@@ -325,7 +341,11 @@ mod tests {
     fn a_clean_environment_produces_no_warnings() {
         let s = resolve(
             &Config::default(),
-            &[(ENV_THEME, "dark"), (ENV_COVERS, "off"), (ENV_DOWNLOAD_RETRIES, "2")],
+            &[
+                (ENV_THEME, "dark"),
+                (ENV_COVERS, "off"),
+                (ENV_DOWNLOAD_RETRIES, "2"),
+            ],
         );
         assert!(s.warnings.is_empty());
     }

@@ -26,7 +26,9 @@ pub use cli::{Cli, Command, run, run_command};
 /// stdout 是协议通道、`zlib tui` 占着终端，它们有自己的日志设置，全局日志订阅者只能装一次。
 pub fn init_tracing(filter: Option<&str>) {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::builder().parse_lossy(filter.unwrap_or_default()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::builder().parse_lossy(filter.unwrap_or_default()),
+        )
         .with_writer(std::io::stderr)
         .init();
 }
@@ -105,11 +107,9 @@ mod tests {
 
     #[test]
     fn adds_doctor_hint_for_app_wrapped_client_error() {
-        let err = anyhow::Error::new(zlib_app::AppError::Client(
-            zlib_eapi::ClientError::Domain(zlib_eapi::DomainError::DomainNotAllowed(
-                "evil.example".to_string(),
-            )),
-        ));
+        let err = anyhow::Error::new(zlib_app::AppError::Client(zlib_eapi::ClientError::Domain(
+            zlib_eapi::DomainError::DomainNotAllowed("evil.example".to_string()),
+        )));
         assert!(format_cli_error(&err).contains("zlib doctor"));
     }
 

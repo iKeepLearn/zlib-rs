@@ -232,7 +232,11 @@ mod tests {
 
     #[test]
     fn host_is_lowercased_and_a_trailing_dot_is_dropped() {
-        for raw in ["https://Z-LIB.GD", "https://z-lib.gd.", "  https://z-lib.gd/  "] {
+        for raw in [
+            "https://Z-LIB.GD",
+            "https://z-lib.gd.",
+            "  https://z-lib.gd/  ",
+        ] {
             let d = parse_allowed_domain(raw, &none()).unwrap();
             assert_eq!(d.as_str(), "https://z-lib.gd", "{raw:?}");
         }
@@ -272,15 +276,15 @@ mod tests {
         for bad in [
             "",
             "   ",
-            "z-lib.gd",                // 没有 scheme
-            "http://z-lib.gd",         // 明文
-            "ftp://z-lib.gd",          // 其它协议
-            "https://z-lib.gd/x",      // 带路径
-            "https://z-lib.gd?a=1",    // 带查询串
-            "https://z-lib.gd#frag",   // 带片段
-            "https://user@z-lib.gd",   // 带用户名
-            "https://u:p@z-lib.gd",    // 带账号密码
-            "https://z-lib.gd:8443",   // 带显式端口
+            "z-lib.gd",              // 没有 scheme
+            "http://z-lib.gd",       // 明文
+            "ftp://z-lib.gd",        // 其它协议
+            "https://z-lib.gd/x",    // 带路径
+            "https://z-lib.gd?a=1",  // 带查询串
+            "https://z-lib.gd#frag", // 带片段
+            "https://user@z-lib.gd", // 带用户名
+            "https://u:p@z-lib.gd",  // 带账号密码
+            "https://z-lib.gd:8443", // 带显式端口
         ] {
             assert_eq!(
                 parse_allowed_domain(bad, &none()),
@@ -301,7 +305,9 @@ mod tests {
     fn a_trusted_mirror_is_accepted_only_when_it_is_in_the_given_set() {
         let m = mirrors(&["mirror.example"]);
         assert_eq!(
-            parse_allowed_domain("https://mirror.example", &m).unwrap().as_str(),
+            parse_allowed_domain("https://mirror.example", &m)
+                .unwrap()
+                .as_str(),
             "https://mirror.example"
         );
         // 同一个输入，换一个集合，结果就不同：结果完全由参数决定。
@@ -339,7 +345,11 @@ mod tests {
         assert!(rejected.is_empty());
         assert_eq!(
             m.origins(),
-            ["https://b.example", "https://a.example", "https://c.example"]
+            [
+                "https://b.example",
+                "https://a.example",
+                "https://c.example"
+            ]
         );
         assert_eq!(m.len(), 3);
         assert!(!m.is_empty());
@@ -347,9 +357,14 @@ mod tests {
 
     #[test]
     fn from_origins_reports_invalid_entries_but_keeps_the_valid_ones() {
-        let input: Vec<String> = ["good.example", "127.0.0.1", "localhost", "http://plain.example"]
-            .map(String::from)
-            .to_vec();
+        let input: Vec<String> = [
+            "good.example",
+            "127.0.0.1",
+            "localhost",
+            "http://plain.example",
+        ]
+        .map(String::from)
+        .to_vec();
         let (m, rejected) = TrustedMirrors::from_origins(&input);
         assert_eq!(rejected, ["127.0.0.1", "localhost", "http://plain.example"]);
         assert_eq!(m.origins(), ["https://good.example"]);
@@ -370,12 +385,18 @@ mod tests {
 
     #[test]
     fn mirror_origin_accepts_a_bare_host_or_a_full_https_origin() {
-        assert_eq!(parse_mirror_origin("mirror.example").unwrap(), "https://mirror.example");
+        assert_eq!(
+            parse_mirror_origin("mirror.example").unwrap(),
+            "https://mirror.example"
+        );
         assert_eq!(
             parse_mirror_origin("  https://Mirror.Example/ ").unwrap(),
             "https://mirror.example"
         );
-        assert_eq!(parse_mirror_origin("a-b.c1.example").unwrap(), "https://a-b.c1.example");
+        assert_eq!(
+            parse_mirror_origin("a-b.c1.example").unwrap(),
+            "https://a-b.c1.example"
+        );
     }
 
     #[test]

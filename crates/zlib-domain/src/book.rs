@@ -195,14 +195,18 @@ mod tests {
     fn rejects_malformed_book_refs() {
         for bad in [
             "",
-            "12345",         // 没有冒号
-            "12345:ab:cd",   // 多余的冒号
-            ":abcd",         // id 为空
-            "12345:",        // hash 为空
-            ":",             // 两边都空
-            "   ",           // 只有空白
+            "12345",       // 没有冒号
+            "12345:ab:cd", // 多余的冒号
+            ":abcd",       // id 为空
+            "12345:",      // hash 为空
+            ":",           // 两边都空
+            "   ",         // 只有空白
         ] {
-            assert_eq!(BookRef::parse(bad), Err(DomainError::InvalidBookRef), "{bad:?}");
+            assert_eq!(
+                BookRef::parse(bad),
+                Err(DomainError::InvalidBookRef),
+                "{bad:?}"
+            );
         }
     }
 

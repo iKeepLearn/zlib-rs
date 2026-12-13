@@ -288,10 +288,10 @@ impl ListPage {
             parts.push(page_label(self.page, self.total_pages));
         }
         parts.push(self.position_label());
-        if let Some(entry) = self.entries.get(self.cursor) {
-            if !entry.note.is_empty() {
-                parts.push(entry.note.clone());
-            }
+        if let Some(entry) = self.entries.get(self.cursor)
+            && !entry.note.is_empty()
+        {
+            parts.push(entry.note.clone());
         }
         let mut status = join_status(&parts);
         // 追加当前筛选条件，但只在还剩至少 12 格时（更窄就丢掉）。
@@ -815,24 +815,24 @@ impl Page for ListPage {
 
     fn on_tick(&mut self, now: Instant, cx: &Cx) -> Nav {
         self.tick = self.tick.wrapping_add(1);
-        if let Some((key, due)) = self.details.due.clone() {
-            if now >= due {
-                self.details.due = None;
-                let known = self.details.cache.contains_key(&key)
-                    || self.details.pending.contains(&key)
-                    || self.details.failed.contains(&key);
-                if !known && matches!(self.state, State::Ready) {
-                    self.details.pending.insert(key.clone());
-                    let client = self.client.clone();
-                    cx.spawn(self.id, async move {
-                        let result = client
-                            .fetch_book(&key)
-                            .await
-                            .map(Box::new)
-                            .map_err(|e| Arc::new(AppError::from(e)));
-                        TaskMsg::Detail { key, result }
-                    });
-                }
+        if let Some((key, due)) = self.details.due.clone()
+            && now >= due
+        {
+            self.details.due = None;
+            let known = self.details.cache.contains_key(&key)
+                || self.details.pending.contains(&key)
+                || self.details.failed.contains(&key);
+            if !known && matches!(self.state, State::Ready) {
+                self.details.pending.insert(key.clone());
+                let client = self.client.clone();
+                cx.spawn(self.id, async move {
+                    let result = client
+                        .fetch_book(&key)
+                        .await
+                        .map(Box::new)
+                        .map_err(|e| Arc::new(AppError::from(e)));
+                    TaskMsg::Detail { key, result }
+                });
             }
         }
         // 封面预取：每个 tick 重新算一遍窗口，只会启动还没处理过的。光标连续移动时自然

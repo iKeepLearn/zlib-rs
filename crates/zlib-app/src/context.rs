@@ -194,7 +194,6 @@ impl AppContext {
     pub fn downloads(&self) -> DownloadApi<'_> {
         DownloadApi::new(self)
     }
-
 }
 
 fn domain_error(err: DomainError) -> AppError {
@@ -237,7 +236,9 @@ mod tests {
             "https://mirror.example"
         );
 
-        ctx.settings().remove_user_mirror("https://mirror.example").unwrap();
+        ctx.settings()
+            .remove_user_mirror("https://mirror.example")
+            .unwrap();
         assert!(ctx.parse_domain("https://mirror.example").is_err());
     }
 
@@ -324,7 +325,10 @@ mod tests {
     #[test]
     fn tilde_expansion_uses_the_context_home_not_the_real_one() {
         let (root, ctx) = context(&[]);
-        assert_eq!(ctx.expand_tilde("~/books"), root.path().join("home").join("books"));
+        assert_eq!(
+            ctx.expand_tilde("~/books"),
+            root.path().join("home").join("books")
+        );
         assert_eq!(ctx.expand_tilde("~"), root.path().join("home"));
         assert_eq!(ctx.expand_tilde("/abs/x"), PathBuf::from("/abs/x"));
     }

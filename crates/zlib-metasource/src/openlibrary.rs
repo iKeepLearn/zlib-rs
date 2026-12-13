@@ -238,25 +238,24 @@ impl OpenLibrary {
             if d.first_publish_year > 0 {
                 c.published = d.first_publish_year.to_string();
             }
-            if d.language.len() == 1 {
-                if let Some(l) = normalize_language(&d.language[0]) {
-                    c.languages = vec![l];
-                }
+            if d.language.len() == 1
+                && let Some(l) = normalize_language(&d.language[0])
+            {
+                c.languages = vec![l];
             }
-            if let Some(cover_id) = d.cover_i {
-                if cover_id > 0 {
-                    c.cover_url = format!(
-                        "https://covers.openlibrary.org/b/id/{cover_id}-L.jpg?default=false"
-                    );
-                }
+            if let Some(cover_id) = d.cover_i
+                && cover_id > 0
+            {
+                c.cover_url =
+                    format!("https://covers.openlibrary.org/b/id/{cover_id}-L.jpg?default=false");
             }
-            if let Some(id) = d.key.strip_prefix("/works/") {
-                if !id.is_empty() {
-                    c.identifiers.push(Identifier {
-                        scheme: "openlibrary-work".to_string(),
-                        value: clean(id),
-                    });
-                }
+            if let Some(id) = d.key.strip_prefix("/works/")
+                && !id.is_empty()
+            {
+                c.identifiers.push(Identifier {
+                    scheme: "openlibrary-work".to_string(),
+                    value: clean(id),
+                });
             }
             out.push(c);
         }

@@ -226,7 +226,10 @@ mod tests {
             err.to_string().contains("not an existing directory"),
             "{err}"
         );
-        assert!(ctx.settings().saved_download_dir().is_none(), "失败后不能留下半截设置");
+        assert!(
+            ctx.settings().saved_download_dir().is_none(),
+            "失败后不能留下半截设置"
+        );
     }
 
     #[test]
@@ -250,8 +253,14 @@ mod tests {
         let (root, ctx) = context(&[("ZLIB_DOWNLOAD_DIR", "/from-env")]);
         let saved = ctx.settings().set_download_dir(root.path()).unwrap();
 
-        assert_eq!(ctx.settings().download_dir(), Some(PathBuf::from("/from-env")));
-        assert_eq!(ctx.settings().download_dir_env(), Some(PathBuf::from("/from-env")));
+        assert_eq!(
+            ctx.settings().download_dir(),
+            Some(PathBuf::from("/from-env"))
+        );
+        assert_eq!(
+            ctx.settings().download_dir_env(),
+            Some(PathBuf::from("/from-env"))
+        );
         // 保存的偏好原样保留：环境变量取消之后，它就重新生效。
         assert_eq!(ctx.settings().saved_download_dir(), Some(saved));
     }
@@ -293,8 +302,13 @@ mod tests {
     fn the_remembered_login_email_is_trimmed_and_a_blank_one_reads_as_none() {
         let (_root, ctx) = context(&[]);
         assert_eq!(ctx.settings().last_login_email(), None);
-        ctx.settings().remember_login_email("  me@example.com ").unwrap();
-        assert_eq!(ctx.settings().last_login_email().as_deref(), Some("me@example.com"));
+        ctx.settings()
+            .remember_login_email("  me@example.com ")
+            .unwrap();
+        assert_eq!(
+            ctx.settings().last_login_email().as_deref(),
+            Some("me@example.com")
+        );
         ctx.settings().remember_login_email("   ").unwrap();
         assert_eq!(ctx.settings().last_login_email(), None);
     }
@@ -304,7 +318,10 @@ mod tests {
     #[test]
     fn an_untrusted_preferred_domain_is_refused_and_nothing_is_saved() {
         let (_root, ctx) = context(&[]);
-        let err = ctx.settings().set_preferred_domain("https://evil.example").unwrap_err();
+        let err = ctx
+            .settings()
+            .set_preferred_domain("https://evil.example")
+            .unwrap_err();
         assert!(
             matches!(
                 &err,
@@ -319,13 +336,22 @@ mod tests {
     fn setting_the_preferred_domain_moves_an_existing_session_but_never_creates_one() {
         let (_root, ctx) = context(&[]);
         // 没登录：只保存偏好，不凭空造出一个会话文件。
-        ctx.settings().set_preferred_domain("https://z-lib.fm").unwrap();
-        assert_eq!(ctx.settings().preferred_domain().as_deref(), Some("https://z-lib.fm"));
+        ctx.settings()
+            .set_preferred_domain("https://z-lib.fm")
+            .unwrap();
+        assert_eq!(
+            ctx.settings().preferred_domain().as_deref(),
+            Some("https://z-lib.fm")
+        );
         assert!(!ctx.store().session_path().exists());
 
         // 已登录：会话立刻改用新域名，Cookie 原样保留。
-        ctx.store().save_session(&logged_in("https://z-lib.gd")).unwrap();
-        ctx.settings().set_preferred_domain("https://z-lib.sk").unwrap();
+        ctx.store()
+            .save_session(&logged_in("https://z-lib.gd"))
+            .unwrap();
+        ctx.settings()
+            .set_preferred_domain("https://z-lib.sk")
+            .unwrap();
         let session = ctx.store().load_session().unwrap();
         assert_eq!(session.domain, "https://z-lib.sk");
         assert_eq!(session.cookies["remix_userid"], "1");
@@ -351,7 +377,9 @@ mod tests {
     fn adding_the_same_mirror_twice_keeps_one_entry() {
         let (_root, ctx) = context(&[]);
         ctx.settings().add_user_mirror("mirror.example").unwrap();
-        ctx.settings().add_user_mirror("https://Mirror.Example/").unwrap();
+        ctx.settings()
+            .add_user_mirror("https://Mirror.Example/")
+            .unwrap();
         assert_eq!(ctx.settings().user_mirrors(), ["https://mirror.example"]);
     }
 

@@ -560,18 +560,17 @@ fn filename_from_response(resp: &reqwest::Response, fallback_url: &str) -> Strin
         .headers()
         .get("content-disposition")
         .and_then(|v| v.to_str().ok())
+        && let Some(start) = cd.find("filename=")
     {
-        if let Some(start) = cd.find("filename=") {
-            let rest = &cd[start + "filename=".len()..];
-            let trimmed = rest
-                .trim_matches('"')
-                .split(';')
-                .next()
-                .unwrap_or("")
-                .trim();
-            if !trimmed.is_empty() {
-                return trimmed.to_string();
-            }
+        let rest = &cd[start + "filename=".len()..];
+        let trimmed = rest
+            .trim_matches('"')
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
         }
     }
     reqwest::Url::parse(fallback_url)
@@ -720,10 +719,7 @@ mod tests {
                 zlib_domain::Language::English,
                 zlib_domain::Language::Chinese,
             ],
-            extensions: vec![
-                zlib_domain::Extension::Epub,
-                zlib_domain::Extension::Pdf,
-            ],
+            extensions: vec![zlib_domain::Extension::Epub, zlib_domain::Extension::Pdf],
             order: None,
         };
         let form = build_search_form("dune", 1, 10, Some(&opts));

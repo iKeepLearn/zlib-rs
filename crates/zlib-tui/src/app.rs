@@ -456,10 +456,10 @@ impl App {
         }
         self.render_notice(f, area, th);
         // 图片最后画，并且只在没有任何东西盖在书单页上面时画（见 `Page::render_images`）。
-        if self.palette.is_none() {
-            if let Some(i) = base.filter(|i| i + 1 == self.stack.len()) {
-                self.stack[i].render_images(f, area);
-            }
+        if self.palette.is_none()
+            && let Some(i) = base.filter(|i| i + 1 == self.stack.len())
+        {
+            self.stack[i].render_images(f, area);
         }
     }
 
@@ -501,7 +501,16 @@ mod tests {
     fn signed_in() -> (App, UnboundedReceiver<Event>) {
         let (tx, rx) = unbounded_channel();
         let client = Arc::new(Client::builder().build().unwrap());
-        (App::new(crate::test_support::app(), tx, Some(client), (100, 30), None), rx)
+        (
+            App::new(
+                crate::test_support::app(),
+                tx,
+                Some(client),
+                (100, 30),
+                None,
+            ),
+            rx,
+        )
     }
 
     fn signed_out() -> (App, UnboundedReceiver<Event>) {
@@ -887,10 +896,22 @@ mod tests {
     #[test]
     fn unknown_saved_theme_falls_back_to_the_default() {
         let (tx, _rx) = unbounded_channel();
-        let app = App::new(crate::test_support::app(), tx, None, (100, 30), Some("bogus"));
+        let app = App::new(
+            crate::test_support::app(),
+            tx,
+            None,
+            (100, 30),
+            Some("bogus"),
+        );
         assert_eq!(app.theme_name, theme::DEFAULT_THEME);
         let (tx, _rx) = unbounded_channel();
-        let app = App::new(crate::test_support::app(), tx, None, (100, 30), Some("mocha"));
+        let app = App::new(
+            crate::test_support::app(),
+            tx,
+            None,
+            (100, 30),
+            Some("mocha"),
+        );
         assert_eq!(app.theme_name, "catppuccin-mocha", "旧别名被识别");
     }
 

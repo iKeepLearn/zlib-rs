@@ -134,12 +134,12 @@ impl Page for LoginPage {
             }
             _ => {
                 let focus = self.focus;
-                if let Some(input) = self.focused_input() {
-                    if input.handle_key(&key) {
-                        // 编辑字段后清除它的校验错误。
-                        if self.field_error.as_ref().is_some_and(|(f, _)| *f == focus) {
-                            self.field_error = None;
-                        }
+                if let Some(input) = self.focused_input()
+                    && input.handle_key(&key)
+                {
+                    // 编辑字段后清除它的校验错误。
+                    if self.field_error.as_ref().is_some_and(|(f, _)| *f == focus) {
+                        self.field_error = None;
                     }
                 }
             }
@@ -168,7 +168,10 @@ impl Page for LoginPage {
         match result {
             Ok(client) => {
                 // 记住邮箱是尽力而为：保存失败不应让刚成功的登录显得失败。
-                let _ = cx.app.settings().remember_login_email(self.email.value().trim());
+                let _ = cx
+                    .app
+                    .settings()
+                    .remember_login_email(self.email.value().trim());
                 Nav::LoggedIn(client)
             }
             Err(err) => {
@@ -243,17 +246,17 @@ impl Page for LoginPage {
             let mut spans = vec![Span::styled(text::pad(label, LABEL_W), label_style)];
             spans.extend(input.spans(input_w, focused, th));
             let mut out = vec![Line::from(spans)];
-            if let Some((f, message)) = &self.field_error {
-                if *f == index {
-                    out.push(Line::from(Span::styled(
-                        format!(
-                            "{}{}",
-                            " ".repeat(LABEL_W),
-                            text::truncate(message, input_w)
-                        ),
-                        fg(th.error),
-                    )));
-                }
+            if let Some((f, message)) = &self.field_error
+                && *f == index
+            {
+                out.push(Line::from(Span::styled(
+                    format!(
+                        "{}{}",
+                        " ".repeat(LABEL_W),
+                        text::truncate(message, input_w)
+                    ),
+                    fg(th.error),
+                )));
             }
             out
         };
@@ -397,7 +400,9 @@ mod tests {
         let app = AppContext::for_tests(root.path());
         assert_eq!(LoginPage::new(&app).email.value(), "");
 
-        app.settings().remember_login_email("me@example.com").unwrap();
+        app.settings()
+            .remember_login_email("me@example.com")
+            .unwrap();
         assert_eq!(LoginPage::new(&app).email.value(), "me@example.com");
     }
 }

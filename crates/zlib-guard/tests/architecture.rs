@@ -112,14 +112,7 @@ fn test_only_main_rs_exits() {
 #[test]
 fn test_only_the_launcher_main_reads_the_process_environment() {
     /// `std::env` 里读写进程环境的函数。（`std::env::args` 是命令行参数，不在此列。）
-    const ENV_FNS: [&str; 6] = [
-        "var",
-        "var_os",
-        "vars",
-        "vars_os",
-        "set_var",
-        "remove_var",
-    ];
+    const ENV_FNS: [&str; 6] = ["var", "var_os", "vars", "vars_os", "set_var", "remove_var"];
     /// `tracing_subscriber::EnvFilter` 里从环境构造过滤器的函数。
     const FILTER_FROM_ENV: [&str; 4] = [
         "from_default_env",
@@ -139,8 +132,7 @@ fn test_only_the_launcher_main_reads_the_process_environment() {
                 return;
             };
             let reads_env = parent == "env" && ENV_FNS.contains(&last.as_str());
-            let filter_from_env =
-                parent == "EnvFilter" && FILTER_FROM_ENV.contains(&last.as_str());
+            let filter_from_env = parent == "EnvFilter" && FILTER_FROM_ENV.contains(&last.as_str());
             if reads_env || filter_from_env {
                 self.found.push(segs.join("::"));
             }
@@ -406,10 +398,8 @@ fn test_zlib_domain_source_is_pure() {
 ///   （测试里需要构造 `WeReadError` 时用 `zlib_app::WeReadError`。）
 /// - `zlib-mcp` → `dirs`：家目录由应用上下文提供（启动器读一次），MCP 不再自己去问系统。
 ///   `--allowed-dir ~/books` 里的 `~` 通过 `ctx.home_dir()` 展开。
-const FRONTEND_FORBIDDEN_DEPENDENCIES: [(&str, &str); 2] = [
-    ("zlib-mcp", "zlib-weread"),
-    ("zlib-mcp", "dirs"),
-];
+const FRONTEND_FORBIDDEN_DEPENDENCIES: [(&str, &str); 2] =
+    [("zlib-mcp", "zlib-weread"), ("zlib-mcp", "dirs")];
 
 #[test]
 fn test_frontends_do_not_depend_on_crates_they_were_migrated_off() {

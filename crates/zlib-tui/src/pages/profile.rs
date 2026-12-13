@@ -219,10 +219,10 @@ impl Page for ProfilePage {
                 return Nav::None;
             }
             "d" => {
-                if let State::Failed(err) = &self.state {
-                    if netfail::is_network(err) {
-                        return Nav::SwitchDomain("/profile".into());
-                    }
+                if let State::Failed(err) = &self.state
+                    && netfail::is_network(err)
+                {
+                    return Nav::SwitchDomain("/profile".into());
                 }
             }
             _ => {}

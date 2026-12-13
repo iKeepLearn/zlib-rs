@@ -65,10 +65,10 @@ fn spawn_input_thread(tx: UnboundedSender<Event>) {
                 event::Event::Resize(w, h) => Some(Event::Resize(w, h)),
                 _ => None,
             };
-            if let Some(ev) = forwarded {
-                if tx.send(ev).is_err() {
-                    break;
-                }
+            if let Some(ev) = forwarded
+                && tx.send(ev).is_err()
+            {
+                break;
             }
         }
     });

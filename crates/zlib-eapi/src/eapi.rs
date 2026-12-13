@@ -300,10 +300,10 @@ pub fn map_eapi_book(domain: &str, item: &RawBook) -> Book {
             }
         }
     }
-    if isbn13.is_empty() {
-        if let Some(first) = isbn13s.first() {
-            isbn13 = first.clone();
-        }
+    if isbn13.is_empty()
+        && let Some(first) = isbn13s.first()
+    {
+        isbn13 = first.clone();
     }
     // 卡片把两者并排显示成"一本书的一对"，所以 ISBN-10 必须属于选中的
     // ISBN-13；否则挑到的是另一个版本的 ISBN-10，要按核心号互相推导排除。

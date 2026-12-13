@@ -115,10 +115,10 @@ impl Page for DoctorPage {
                     self.results[index] = Some(check);
                 }
                 // 首个可用域名出现时，若还没有焦点就聚焦它。
-                if self.focused.is_none() {
-                    if let Some(i) = self.available().first() {
-                        self.focused = Some(self.domains[*i].clone());
-                    }
+                if self.focused.is_none()
+                    && let Some(i) = self.available().first()
+                {
+                    self.focused = Some(self.domains[*i].clone());
                 }
             }
             TaskMsg::DomainSwitched(Ok((domain, client))) => {

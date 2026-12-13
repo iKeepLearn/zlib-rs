@@ -240,7 +240,10 @@ mod tests {
         // 没代理时漏装拦截，则恶意镜像可以用域名指向内网地址（DNS 重绑定）。
         assert!(dns_guard_needed(None, false), "没有任何代理：必须装");
         assert!(!dns_guard_needed(None, true), "环境里有代理：不能装");
-        assert!(!dns_guard_needed(Some("http://127.0.0.1:7890"), true), "显式代理：不能装");
+        assert!(
+            !dns_guard_needed(Some("http://127.0.0.1:7890"), true),
+            "显式代理：不能装"
+        );
         // 调用方漏告知 `proxy_in_effect` 时，只要显式配置了代理也不能装。
         assert!(!dns_guard_needed(Some("http://127.0.0.1:7890"), false));
     }

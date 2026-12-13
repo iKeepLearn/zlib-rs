@@ -356,7 +356,9 @@ mod tests {
         assert_eq!(page.domain, "https://z-lib.gd");
 
         // 从域名页回来：on_resume 要重新读，显示刚保存的新域名。
-        app.settings().set_preferred_domain("https://z-lib.fm").unwrap();
+        app.settings()
+            .set_preferred_domain("https://z-lib.fm")
+            .unwrap();
         let cx = Cx {
             app: app.clone(),
             ..cx()

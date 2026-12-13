@@ -231,10 +231,10 @@ impl SearchFormPage {
         }
         let from = Self::parse_year(&self.from_year, "From year").map_err(|e| (F_FROM, e))?;
         let to = Self::parse_year(&self.to_year, "To year").map_err(|e| (F_TO, e))?;
-        if let (Some(a), Some(b)) = (from, to) {
-            if b < a {
-                return Err((F_TO, "To year must not be before the from year".into()));
-            }
+        if let (Some(a), Some(b)) = (from, to)
+            && b < a
+        {
+            return Err((F_TO, "To year must not be before the from year".into()));
         }
         Ok((
             query,
@@ -650,11 +650,11 @@ impl Page for SearchFormPage {
 impl SearchFormPage {
     /// 校验错误显示在字段正下方，换行而不是截断，这样原因始终可读。
     fn push_error(&self, lines: &mut Vec<Line<'static>>, field: usize, width: usize, th: &Theme) {
-        if let Some((f, message)) = &self.error {
-            if *f == field {
-                for l in text::wrap(message, width.saturating_sub(2).max(1)) {
-                    lines.push(Line::from(Span::styled(format!("  {l}"), fg(th.error))));
-                }
+        if let Some((f, message)) = &self.error
+            && *f == field
+        {
+            for l in text::wrap(message, width.saturating_sub(2).max(1)) {
+                lines.push(Line::from(Span::styled(format!("  {l}"), fg(th.error))));
             }
         }
     }

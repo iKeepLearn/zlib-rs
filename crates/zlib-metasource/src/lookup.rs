@@ -211,10 +211,10 @@ pub fn default_source_names_for(chinese: bool, google_key: bool) -> Vec<&'static
 /// 很多书的语言标记是错的，所以同时看文字本身。
 pub fn chinese_book(languages: &[String], title: &str, authors: &[String]) -> bool {
     for l in languages {
-        if let Some(code) = normalize_language(l) {
-            if code == "zh" || code.starts_with("zh-") {
-                return true;
-            }
+        if let Some(code) = normalize_language(l)
+            && (code == "zh" || code.starts_with("zh-"))
+        {
+            return true;
         }
     }
     if has_han(title) {

@@ -164,12 +164,14 @@ pub fn session_from_cookie_text(
 /// 找不到家目录时原样返回——宁可让后面的"文件不存在"报错，也不要猜一个目录。
 pub fn expand_tilde_with(home: Option<&Path>, raw: &str) -> PathBuf {
     if raw == "~" {
-        return home.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(raw));
+        return home
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from(raw));
     }
-    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
-        if let Some(h) = home {
-            return h.join(rest);
-        }
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"))
+        && let Some(h) = home
+    {
+        return h.join(rest);
     }
     PathBuf::from(raw)
 }
@@ -183,11 +185,7 @@ pub fn expand_tilde(raw: &str) -> PathBuf {
 
 /// 从文件导入登录态并保存为会话，返回（域名，导入的 Cookie 数）。
 /// 信任的镜像、家目录、会话的保存位置都取自 `ctx`。
-pub fn import_cookie_file(
-    ctx: &AppContext,
-    file: &Path,
-    domain: &str,
-) -> Result<(String, usize)> {
+pub fn import_cookie_file(ctx: &AppContext, file: &Path, domain: &str) -> Result<(String, usize)> {
     let path = ctx.expand_tilde(&file.to_string_lossy());
     let meta = std::fs::metadata(&path)
         .map_err(|e| invalid(format!("open cookie file {}: {e}", path.display())))?;
@@ -345,7 +343,9 @@ mod tests {
         let text = "# Netscape HTTP Cookie File\n\
 .z-lib.gd\tTRUE\t/\tTRUE\t0\tremix_userid\t123\n\
 .z-lib.gd\tTRUE\t/\tTRUE\t0\tremix_userkey\tsecret\n";
-        let session = session_from_cookie_text(&TrustedMirrors::new(), text, "https://z-lib.gd", NOW).unwrap();
+        let session =
+            session_from_cookie_text(&TrustedMirrors::new(), text, "https://z-lib.gd", NOW)
+                .unwrap();
         assert_eq!(session.domain, "https://z-lib.gd");
         assert_eq!(session.cookies.len(), 2);
         assert_eq!(session.cookies["remix_userkey"], "secret");
@@ -355,18 +355,25 @@ mod tests {
     fn a_file_without_auth_cookies_is_rejected_and_names_the_missing_one() {
         let only_language =
             "# Netscape HTTP Cookie File\n.z-lib.gd\tTRUE\t/\tTRUE\t0\tsiteLanguage\ten\n";
-        let err = session_from_cookie_text(&TrustedMirrors::new(), only_language, "https://z-lib.gd", NOW)
-            .unwrap_err();
+        let err = session_from_cookie_text(
+            &TrustedMirrors::new(),
+            only_language,
+            "https://z-lib.gd",
+            NOW,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("remix_userid"), "{err}");
 
         let no_key =
             "# Netscape HTTP Cookie File\n.z-lib.gd\tTRUE\t/\tTRUE\t0\tremix_userid\t123\n";
-        let err = session_from_cookie_text(&TrustedMirrors::new(), no_key, "https://z-lib.gd", NOW).unwrap_err();
+        let err = session_from_cookie_text(&TrustedMirrors::new(), no_key, "https://z-lib.gd", NOW)
+            .unwrap_err();
         assert!(err.to_string().contains("remix_userkey"), "{err}");
 
         let blank_key = "# Netscape HTTP Cookie File\n.z-lib.gd\tTRUE\t/\tTRUE\t0\tremix_userid\t1\n.z-lib.gd\tTRUE\t/\tTRUE\t0\tremix_userkey\t  \n";
         assert!(
-            session_from_cookie_text(&TrustedMirrors::new(), blank_key, "https://z-lib.gd", NOW).is_err(),
+            session_from_cookie_text(&TrustedMirrors::new(), blank_key, "https://z-lib.gd", NOW)
+                .is_err(),
             "全空白的值不算有认证 Cookie"
         );
     }
@@ -375,7 +382,8 @@ mod tests {
     fn a_file_for_another_domain_matches_nothing() {
         let text =
             "# Netscape HTTP Cookie File\n.other.example\tTRUE\t/\tTRUE\t0\tremix_userid\t1\n";
-        let err = session_from_cookie_text(&TrustedMirrors::new(), text, "https://z-lib.gd", NOW).unwrap_err();
+        let err = session_from_cookie_text(&TrustedMirrors::new(), text, "https://z-lib.gd", NOW)
+            .unwrap_err();
         assert!(
             err.to_string().contains("no unexpired root cookies match"),
             "{err}"
@@ -386,7 +394,8 @@ mod tests {
     fn untrusted_domains_are_refused_before_any_cookie_is_read() {
         let text = "# Netscape HTTP Cookie File\n.evil.example\tTRUE\t/\tTRUE\t0\tremix_userid\t1\n.evil.example\tTRUE\t/\tTRUE\t0\tremix_userkey\tk\n";
         assert!(
-            session_from_cookie_text(&TrustedMirrors::new(), text, "https://evil.example", NOW).is_err(),
+            session_from_cookie_text(&TrustedMirrors::new(), text, "https://evil.example", NOW)
+                .is_err(),
             "登录凭据只能交给被信任的域名"
         );
     }
@@ -436,13 +445,19 @@ mod tests {
 
         let (domain, count) = import_cookie_file(&ctx, &file, "https://z-lib.gd").unwrap();
         assert_eq!((domain.as_str(), count), ("https://z-lib.gd", 2));
-        assert_eq!(ctx.store().load_session().unwrap().cookies["remix_userkey"], "secret");
+        assert_eq!(
+            ctx.store().load_session().unwrap().cookies["remix_userkey"],
+            "secret"
+        );
     }
 
     #[test]
     fn tilde_expansion_uses_the_given_home() {
         let home = Path::new("/home/someone");
-        assert_eq!(expand_tilde_with(Some(home), "~"), PathBuf::from("/home/someone"));
+        assert_eq!(
+            expand_tilde_with(Some(home), "~"),
+            PathBuf::from("/home/someone")
+        );
         assert_eq!(
             expand_tilde_with(Some(home), "~/cookies.txt"),
             PathBuf::from("/home/someone/cookies.txt")

@@ -72,12 +72,14 @@ fn initial_dir(app: &AppContext) -> PathBuf {
 /// 找不到家目录时原样返回：宁可让后面的"目录不存在"报错，也不要猜一个目录。
 fn expand_home(home: Option<&Path>, raw: &str) -> PathBuf {
     if raw == "~" {
-        return home.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(raw));
+        return home
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from(raw));
     }
-    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
-        if let Some(h) = home {
-            return h.join(rest);
-        }
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"))
+        && let Some(h) = home
+    {
+        return h.join(rest);
     }
     PathBuf::from(raw)
 }
@@ -123,9 +125,9 @@ impl DirPicker {
         Self::base(
             app,
             Target::Download {
-            client,
-            book_ref: book.composite_id(),
-            title: book.name.clone(),
+                client,
+                book_ref: book.composite_id(),
+                title: book.name.clone(),
             },
         )
     }
@@ -765,7 +767,10 @@ mod tests {
         //（那会影响同一进程里并行跑的其它测试）。
         let home = Some(Path::new("/home/test"));
         assert_eq!(expand_home(home, "~"), PathBuf::from("/home/test"));
-        assert_eq!(expand_home(home, "~/Books"), PathBuf::from("/home/test/Books"));
+        assert_eq!(
+            expand_home(home, "~/Books"),
+            PathBuf::from("/home/test/Books")
+        );
         assert_eq!(expand_home(home, "/abs"), PathBuf::from("/abs"));
         assert_eq!(expand_home(home, "~other"), PathBuf::from("~other"));
     }

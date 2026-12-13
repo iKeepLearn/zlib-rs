@@ -24,13 +24,15 @@ async fn run_weread_login(ctx: &AppContext) -> anyhow::Result<()> {
     println!("Waiting for confirmation…");
 
     let mut announced_scanned = false;
-    let creds = ctx.weread().finish_login(&client, &qr, || {
-        if !announced_scanned {
-            println!("Scanned. Confirm the login in WeChat…");
-            announced_scanned = true;
-        }
-    })
-    .await?;
+    let creds = ctx
+        .weread()
+        .finish_login(&client, &qr, || {
+            if !announced_scanned {
+                println!("Scanned. Confirm the login in WeChat…");
+                announced_scanned = true;
+            }
+        })
+        .await?;
 
     println!();
     print_weread_account("✓ Logged in to WeRead", &creds);
@@ -63,49 +65,51 @@ async fn run_weread_import(ctx: &AppContext, path: &std::path::Path) -> anyhow::
     );
 
     let active_bar = &spinner;
-    let result = ctx.weread().import_book(path, |p: zlib_weread::ImportProgress| {
-        let changed = stage != Some(p.stage);
+    let result = ctx
+        .weread()
+        .import_book(path, |p: zlib_weread::ImportProgress| {
+            let changed = stage != Some(p.stage);
 
-        if changed {
-            stage = Some(p.stage);
-        }
-
-        match p.stage {
-            zlib_weread::ImportStage::Prepare => {
-                if changed {
-                    spinner.set_message("Preparing the upload…");
-                }
+            if changed {
+                stage = Some(p.stage);
             }
 
-            zlib_weread::ImportStage::Upload => {
-                if changed {
-                    spinner.finish_and_clear();
-                    bar.set_length(p.total);
+            match p.stage {
+                zlib_weread::ImportStage::Prepare => {
+                    if changed {
+                        spinner.set_message("Preparing the upload…");
+                    }
                 }
 
-                bar.set_message(format!(
-                    "Uploading {} / {}",
-                    HumanBytes(p.sent),
-                    HumanBytes(p.total),
-                ));
-                bar.set_position(p.sent);
-            }
+                zlib_weread::ImportStage::Upload => {
+                    if changed {
+                        spinner.finish_and_clear();
+                        bar.set_length(p.total);
+                    }
 
-            zlib_weread::ImportStage::Process => {
-                if changed {
-                    bar.set_length(p.attempts as u64);
-                    bar.set_position(0);
+                    bar.set_message(format!(
+                        "Uploading {} / {}",
+                        HumanBytes(p.sent),
+                        HumanBytes(p.total),
+                    ));
+                    bar.set_position(p.sent);
                 }
 
-                bar.set_message(format!(
-                    "Waiting for WeRead to add the book… ({}/{})",
-                    p.attempt, p.attempts,
-                ));
-                bar.set_position(p.attempt as u64);
+                zlib_weread::ImportStage::Process => {
+                    if changed {
+                        bar.set_length(p.attempts as u64);
+                        bar.set_position(0);
+                    }
+
+                    bar.set_message(format!(
+                        "Waiting for WeRead to add the book… ({}/{})",
+                        p.attempt, p.attempts,
+                    ));
+                    bar.set_position(p.attempt as u64);
+                }
             }
-        }
-    })
-    .await;
+        })
+        .await;
 
     match result {
         Ok(result) => {

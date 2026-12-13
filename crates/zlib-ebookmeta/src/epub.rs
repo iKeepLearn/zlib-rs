@@ -193,11 +193,10 @@ impl<'a> EpubBook<'a> {
                 Ok(Event::Empty(e)) | Ok(Event::Start(e))
                     if local_name(&e) == "CipherReference" =>
                 {
-                    if let Some(uri) = get_attr(&e, "URI") {
-                        if matches!(normalize_zip_path(&urldecode(&uri)), Ok(path) if path == name)
-                        {
-                            return Ok(true);
-                        }
+                    if let Some(uri) = get_attr(&e, "URI")
+                        && matches!(normalize_zip_path(&urldecode(&uri)), Ok(path) if path == name)
+                    {
+                        return Ok(true);
                     }
                 }
 
@@ -234,18 +233,17 @@ impl<'a> EpubBook<'a> {
         cover: &Cover,
         replace: &mut HashMap<String, Vec<u8>>,
     ) -> Result<Option<ManifestItem>> {
-        if let Some(existing) = self.opf.cover_item() {
-            if let Ok(name) = self.resolve_href(&existing.href) {
-                if Self::read_zip_entry_from(self.data, &name)?.is_some() {
-                    if self.is_encrypted(&name)? {
-                        return Err(EbookMetaError::Encrypted(
-                            "the cover image is encrypted".to_string(),
-                        ));
-                    }
-                    replace.insert(name, cover.data.clone());
-                    return Ok(None);
-                }
+        if let Some(existing) = self.opf.cover_item()
+            && let Ok(name) = self.resolve_href(&existing.href)
+            && Self::read_zip_entry_from(self.data, &name)?.is_some()
+        {
+            if self.is_encrypted(&name)? {
+                return Err(EbookMetaError::Encrypted(
+                    "the cover image is encrypted".to_string(),
+                ));
             }
+            replace.insert(name, cover.data.clone());
+            return Ok(None);
         }
         // 没有现成的封面条目：生成一个新的 href，避免与现有条目重名。
         let mut href = format!("cover-image{}", cover.ext());
@@ -409,14 +407,14 @@ fn urldecode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(byte) =
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(byte) =
                 u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
-            {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
+        {
+            out.push(byte);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -557,10 +555,10 @@ impl OpfDoc {
                     if depth == 0 && local == "package" {
                         saw_package = true;
                         doc.package_attrs = attrs.clone();
-                        if let Some(v) = attrs.get("version") {
-                            if v.trim_start().starts_with('3') {
-                                doc.version = 3;
-                            }
+                        if let Some(v) = attrs.get("version")
+                            && v.trim_start().starts_with('3')
+                        {
+                            doc.version = 3;
                         }
                         if let Some(uid) = attrs.get("unique-identifier") {
                             doc.unique_id = uid.clone();
@@ -697,14 +695,13 @@ impl OpfDoc {
         {
             return Some(it);
         }
-        if let Some(cover_id) = self.legacy_meta("cover") {
-            if let Some(it) = self
+        if let Some(cover_id) = self.legacy_meta("cover")
+            && let Some(it) = self
                 .manifest_items
                 .iter()
                 .find(|it| it.id == cover_id && is_image(it))
-            {
-                return Some(it);
-            }
+        {
+            return Some(it);
         }
         self.manifest_items.iter().find(|it| {
             is_image(it)
@@ -777,10 +774,10 @@ impl OpfDoc {
                 "creator" => {
                     if is_author_role(e) && !e.text.is_empty() {
                         m.authors.push(e.text.clone());
-                        if m.author_sort.is_empty() {
-                            if let Some(v) = e.attrs.get("file-as") {
-                                m.author_sort = v.clone();
-                            }
+                        if m.author_sort.is_empty()
+                            && let Some(v) = e.attrs.get("file-as")
+                        {
+                            m.author_sort = v.clone();
                         }
                     }
                 }
@@ -831,10 +828,10 @@ impl OpfDoc {
                 m.series_index = parse_index(&v);
             }
         }
-        if let Some(v) = self.legacy_meta("calibre:rating") {
-            if let Ok(r) = v.parse::<f64>() {
-                m.rating = r / 2.0;
-            }
+        if let Some(v) = self.legacy_meta("calibre:rating")
+            && let Ok(r) = v.parse::<f64>()
+        {
+            m.rating = r / 2.0;
         }
 
         if let Some(it) = self.cover_item() {

@@ -241,24 +241,24 @@ fn cannot_join(candidates: &[Candidate], roots: &[usize], ra: usize, rb: usize) 
 /// 的 ISBN，结果仍保留但被标记）。否则由标题（65%）和作者（35%）决定，
 /// 每多一个来源佐证加一点小奖励。
 pub fn score_candidate(q: &Query, c: &Candidate) -> (Match, f64) {
-    if let Some(isbn) = c.isbn() {
-        if q.isbns.iter().any(|v| v == isbn) {
-            let unconfirmed = q.unconfirmed.iter().any(|v| v == isbn);
-            let need = if unconfirmed {
-                HINT_TITLE_SIMILARITY
-            } else {
-                MIN_TITLE_SIMILARITY
-            };
-            if !q.title.is_empty() && title_similarity(&q.title, &c.title) < need {
-                return (Match::Isbn, 0.5);
-            }
-            // 来自文件名/下载记录猜测的标题，和下载记录自带的 ISBN 同出
-            // 一条记录，不能互相佐证；标题缺失时更是无从佐证。
-            if unconfirmed && (q.title_guessed || q.title.is_empty()) {
-                return (Match::Isbn, 0.5);
-            }
-            return (Match::Isbn, 1.0);
+    if let Some(isbn) = c.isbn()
+        && q.isbns.iter().any(|v| v == isbn)
+    {
+        let unconfirmed = q.unconfirmed.iter().any(|v| v == isbn);
+        let need = if unconfirmed {
+            HINT_TITLE_SIMILARITY
+        } else {
+            MIN_TITLE_SIMILARITY
+        };
+        if !q.title.is_empty() && title_similarity(&q.title, &c.title) < need {
+            return (Match::Isbn, 0.5);
         }
+        // 来自文件名/下载记录猜测的标题，和下载记录自带的 ISBN 同出
+        // 一条记录，不能互相佐证；标题缺失时更是无从佐证。
+        if unconfirmed && (q.title_guessed || q.title.is_empty()) {
+            return (Match::Isbn, 0.5);
+        }
+        return (Match::Isbn, 1.0);
     }
     let ts = title_similarity(&q.title, &c.title);
     if ts < MIN_TITLE_SIMILARITY {

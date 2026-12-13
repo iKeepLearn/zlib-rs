@@ -666,10 +666,10 @@ async fn download_book(ctx: &ToolContext, args: &Args) -> ToolResult {
     let mut throttle = ProgressThrottle::default();
     let reporter = ctx.progress.clone();
     let on_progress = move |written: u64, total: Option<u64>| {
-        if let Some(reporter) = &reporter {
-            if let Some(message) = throttle.step(written, total) {
-                reporter.notify(written, total, message);
-            }
+        if let Some(reporter) = &reporter
+            && let Some(message) = throttle.step(written, total)
+        {
+            reporter.notify(written, total, message);
         }
     };
 
@@ -1149,7 +1149,11 @@ mod tests {
     #[test]
     fn a_tilde_in_a_file_path_expands_to_the_context_home_not_the_real_one() {
         let c = ctx(Policy::default());
-        let home = c.app.home_dir().expect("test contexts have a home").to_path_buf();
+        let home = c
+            .app
+            .home_dir()
+            .expect("test contexts have a home")
+            .to_path_buf();
         assert_eq!(
             resolve_input_file(&c, "~/books/a.epub").unwrap(),
             home.join("books").join("a.epub")

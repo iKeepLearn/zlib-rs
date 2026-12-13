@@ -447,24 +447,26 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
                 weread: send_to_weread,
             };
 
-            let outcome = ctx.downloads().download_and_deliver(
-                &client,
-                &book_id,
-                &dest_dir,
-                targets,
-                |downloaded, total| {
-                    match total {
-                        Some(total) => print!(
-                            "\rDownloading... {:>3}% ({downloaded}/{total} bytes)",
-                            downloaded * 100 / total.max(1)
-                        ),
-                        None => print!("\rDownloading... {downloaded} bytes"),
-                    }
-                    use std::io::Write;
-                    let _ = std::io::stdout().flush();
-                },
-            )
-            .await?;
+            let outcome = ctx
+                .downloads()
+                .download_and_deliver(
+                    &client,
+                    &book_id,
+                    &dest_dir,
+                    targets,
+                    |downloaded, total| {
+                        match total {
+                            Some(total) => print!(
+                                "\rDownloading... {:>3}% ({downloaded}/{total} bytes)",
+                                downloaded * 100 / total.max(1)
+                            ),
+                            None => print!("\rDownloading... {downloaded} bytes"),
+                        }
+                        use std::io::Write;
+                        let _ = std::io::stdout().flush();
+                    },
+                )
+                .await?;
 
             println!(
                 "\n✓ Saved {} to {} ({} bytes)",
@@ -562,7 +564,9 @@ async fn run_config(ctx: &AppContext, action: ConfigAction) -> Result<()> {
                 (None, Some(dir)) => dir.display().to_string(),
                 (None, None) => "current directory (not set)".to_string(),
             };
-            let dir = ctx.settings().config_dir()
+            let dir = ctx
+                .settings()
+                .config_dir()
                 .map(|d| d.display().to_string())
                 .unwrap_or_else(|| "unknown".to_string());
             println!(
@@ -592,9 +596,9 @@ async fn run_config(ctx: &AppContext, action: ConfigAction) -> Result<()> {
             Ok(())
         }
         ConfigAction::DownloadDir { path: Some(path) } => {
-            let dir = ctx.settings().set_download_dir(&ctx.expand_tilde(
-                &path.to_string_lossy(),
-            ))?;
+            let dir = ctx
+                .settings()
+                .set_download_dir(&ctx.expand_tilde(&path.to_string_lossy()))?;
             println!("✓ Download directory set to {}", dir.display());
             if let Some(env) = ctx.settings().download_dir_env() {
                 eprintln!(
@@ -917,7 +921,10 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(err.to_string().contains("not one of your trusted mirrors"), "{err}");
+        assert!(
+            err.to_string().contains("not one of your trusted mirrors"),
+            "{err}"
+        );
     }
 
     #[tokio::test]
@@ -979,7 +986,9 @@ mod tests {
     #[tokio::test]
     async fn show_commands_work_without_any_saved_state() {
         let (_root, ctx) = context();
-        run_command(&ctx, Command::Config { action: None }).await.unwrap();
+        run_command(&ctx, Command::Config { action: None })
+            .await
+            .unwrap();
         run_command(
             &ctx,
             Command::Mirrors {

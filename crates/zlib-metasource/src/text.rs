@@ -103,11 +103,11 @@ fn dice(a: &[char], b: &[char]) -> f64 {
     let mut shared = 0;
     for i in 0..b.len() - 1 {
         let key = (b[i], b[i + 1]);
-        if let Some(c) = counts.get_mut(&key) {
-            if *c > 0 {
-                *c -= 1;
-                shared += 1;
-            }
+        if let Some(c) = counts.get_mut(&key)
+            && *c > 0
+        {
+            *c -= 1;
+            shared += 1;
         }
     }
     2.0 * shared as f64 / (a.len() - 1 + b.len() - 1) as f64
@@ -392,14 +392,14 @@ pub fn normalize_date(s: &str) -> Option<String> {
             caps.get(3).map(|m| m.as_str()),
         );
     }
-    if let Some(caps) = TEXT_DATE_RE.captures(s) {
-        if let Some(month) = month_number(&caps[2]) {
-            let day = caps
-                .get(1)
-                .map(|m| m.as_str())
-                .or_else(|| caps.get(3).map(|m| m.as_str()));
-            return join_date(&caps[4], Some(month), day);
-        }
+    if let Some(caps) = TEXT_DATE_RE.captures(s)
+        && let Some(month) = month_number(&caps[2])
+    {
+        let day = caps
+            .get(1)
+            .map(|m| m.as_str())
+            .or_else(|| caps.get(3).map(|m| m.as_str()));
+        return join_date(&caps[4], Some(month), day);
     }
     if let Some(caps) = YEAR_ONLY_RE.captures(s) {
         return Some(caps[1].to_string());

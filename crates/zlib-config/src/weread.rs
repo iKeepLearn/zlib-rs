@@ -261,7 +261,11 @@ mod tests {
             matches!(&err, ConfigError::Other(msg) if msg.contains("login changed")),
             "{err:?}"
         );
-        assert_eq!(store.load_weread().unwrap(), other_account(), "新账号的文件不能被改动");
+        assert_eq!(
+            store.load_weread().unwrap(),
+            other_account(),
+            "新账号的文件不能被改动"
+        );
     }
 
     #[test]

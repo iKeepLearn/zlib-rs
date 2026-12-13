@@ -228,7 +228,10 @@ mod tests {
         // 家目录是显式传入的：测试不依赖开发机上有没有家目录，也不会碰到真实的。
         let home = Path::new("/home/someone");
         assert_eq!(expand_tilde(Some(home), "~").unwrap(), home);
-        assert_eq!(expand_tilde(Some(home), "~/books").unwrap(), home.join("books"));
+        assert_eq!(
+            expand_tilde(Some(home), "~/books").unwrap(),
+            home.join("books")
+        );
         // 不是当前用户的主目录写法：原样返回，不要擅自展开。
         assert_eq!(
             expand_tilde(Some(home), "~other/books").unwrap(),
@@ -248,8 +251,14 @@ mod tests {
         assert!(err.contains("no home directory"), "{err}");
         assert!(expand_tilde(None, "~").is_err());
         // 不含 `~` 的路径根本不需要家目录。
-        assert_eq!(expand_tilde(None, "/srv/books").unwrap(), PathBuf::from("/srv/books"));
-        assert_eq!(expand_tilde(None, "~other/x").unwrap(), PathBuf::from("~other/x"));
+        assert_eq!(
+            expand_tilde(None, "/srv/books").unwrap(),
+            PathBuf::from("/srv/books")
+        );
+        assert_eq!(
+            expand_tilde(None, "~other/x").unwrap(),
+            PathBuf::from("~other/x")
+        );
     }
 
     #[test]
@@ -370,7 +379,10 @@ mod tests {
             resolve_download_dir(None, Some("/somewhere"), Some(&cfg), None).unwrap(),
             PathBuf::from("/somewhere")
         );
-        assert_eq!(resolve_download_dir(None, None, Some(&cfg), None).unwrap(), cfg);
+        assert_eq!(
+            resolve_download_dir(None, None, Some(&cfg), None).unwrap(),
+            cfg
+        );
         assert_eq!(
             resolve_download_dir(None, None, None, None).unwrap(),
             PathBuf::from(".")
@@ -382,7 +394,10 @@ mod tests {
         );
 
         // 设限：没给 dir 也没配置时落在 allowed_dir 本身。
-        assert_eq!(resolve_download_dir(None, None, None, Some(&root)).unwrap(), root);
+        assert_eq!(
+            resolve_download_dir(None, None, None, Some(&root)).unwrap(),
+            root
+        );
         // 配置在 allowed_dir 里面：采用。
         assert_eq!(
             resolve_download_dir(None, None, Some(&cfg), Some(&root)).unwrap(),
@@ -402,8 +417,8 @@ mod tests {
         );
 
         // 但 agent 显式要求 root 之外的目录，必须拒绝。
-        let err =
-            resolve_download_dir(None, Some(other.to_str().unwrap()), None, Some(&root)).unwrap_err();
+        let err = resolve_download_dir(None, Some(other.to_str().unwrap()), None, Some(&root))
+            .unwrap_err();
         assert!(err.contains("outside the allowed directory"), "{err}");
     }
 

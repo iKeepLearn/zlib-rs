@@ -91,21 +91,24 @@ impl DownloadPage {
         let app = cx.app.clone();
         self.task = Some(cx.spawn(id, async move {
             let mut last_sent: Option<Instant> = None;
-            let result = app.downloads().download_and_deliver(
-                &client,
-                &book_ref,
-                &dir,
-                DeliveryTargets::default(),
-                move |downloaded, total| {
-                    // 节流：最后一块（downloaded == total）必须发出，保证进度条能走到 100%。
-                    let finished = total == Some(downloaded);
-                    if finished || last_sent.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
-                        last_sent = Some(Instant::now());
-                        let _ = tx.send(Event::Task(id, TaskMsg::Progress { downloaded, total }));
-                    }
-                },
-            )
-            .await;
+            let result = app
+                .downloads()
+                .download_and_deliver(
+                    &client,
+                    &book_ref,
+                    &dir,
+                    DeliveryTargets::default(),
+                    move |downloaded, total| {
+                        // 节流：最后一块（downloaded == total）必须发出，保证进度条能走到 100%。
+                        let finished = total == Some(downloaded);
+                        if finished || last_sent.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
+                            last_sent = Some(Instant::now());
+                            let _ =
+                                tx.send(Event::Task(id, TaskMsg::Progress { downloaded, total }));
+                        }
+                    },
+                )
+                .await;
             TaskMsg::Downloaded(result.map_err(Arc::new))
         }));
     }

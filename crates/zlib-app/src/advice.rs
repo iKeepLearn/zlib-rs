@@ -153,7 +153,10 @@ mod tests {
     #[test]
     fn session_errors_ask_for_a_sign_in() {
         assert_eq!(client(ClientError::NotLoggedIn), Some(Advice::SignIn));
-        assert_eq!(client(ClientError::SessionExpired), Some(Advice::SignInAgain));
+        assert_eq!(
+            client(ClientError::SessionExpired),
+            Some(Advice::SignInAgain)
+        );
     }
 
     #[test]
@@ -211,7 +214,10 @@ mod tests {
         let table = [
             (WeReadError::NotLoggedIn, Advice::WeReadSignIn),
             (WeReadError::SessionExpired, Advice::WeReadSignInAgain),
-            (WeReadError::VerificationRequired, Advice::WeReadVerifyOnPhone),
+            (
+                WeReadError::VerificationRequired,
+                Advice::WeReadVerifyOnPhone,
+            ),
             (
                 WeReadError::ImportUnconfirmed("lost reply".into()),
                 Advice::WeReadCheckShelf,

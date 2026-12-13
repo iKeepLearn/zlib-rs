@@ -142,7 +142,9 @@ mod tests {
     #[tokio::test]
     async fn load_client_restores_a_session_on_a_builtin_domain() {
         let (_root, ctx) = context();
-        ctx.store().save_session(&session("https://z-lib.gd")).unwrap();
+        ctx.store()
+            .save_session(&session("https://z-lib.gd"))
+            .unwrap();
         let client = ctx.login().load_client().await.unwrap();
         assert_eq!(client.domain(), "https://z-lib.gd");
         assert!(ctx.login().has_session());
@@ -157,7 +159,9 @@ mod tests {
         assert_eq!(ctx.login().load_client().await.unwrap().domain(), origin);
 
         // 绕过 `remove_user_mirror`（它会顺手把会话域名重置），直接改配置，模拟"信任被撤销但会话还在"。
-        ctx.store().update_config(|c| c.user_mirrors.clear()).unwrap();
+        ctx.store()
+            .update_config(|c| c.user_mirrors.clear())
+            .unwrap();
         let err = ctx.login().load_client().await.map(|_| ()).unwrap_err();
         assert!(
             matches!(
@@ -187,7 +191,9 @@ mod tests {
     #[tokio::test]
     async fn logout_deletes_the_session_and_is_idempotent() {
         let (_root, ctx) = context();
-        ctx.store().save_session(&session("https://z-lib.gd")).unwrap();
+        ctx.store()
+            .save_session(&session("https://z-lib.gd"))
+            .unwrap();
         ctx.login().logout().await.unwrap();
         assert!(!ctx.login().has_session());
         ctx.login().logout().await.unwrap(); // 已经登出再登出不是错误
@@ -201,7 +207,9 @@ mod tests {
             DEFAULT_DOMAIN
         );
 
-        ctx.settings().set_preferred_domain("https://z-lib.fm").unwrap();
+        ctx.settings()
+            .set_preferred_domain("https://z-lib.fm")
+            .unwrap();
         assert_eq!(
             ctx.login().resolve_login_domain(None).unwrap().as_str(),
             "https://z-lib.fm"

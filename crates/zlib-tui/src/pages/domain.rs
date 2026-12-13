@@ -337,10 +337,10 @@ impl Page for DomainPage {
     fn on_task(&mut self, msg: TaskMsg, _cx: &Cx) -> Nav {
         match msg {
             TaskMsg::Probe { index, check } => {
-                if let Some(row) = self.rows.get_mut(index) {
-                    if row.domain == check.domain {
-                        row.check = Some(check);
-                    }
+                if let Some(row) = self.rows.get_mut(index)
+                    && row.domain == check.domain
+                {
+                    row.check = Some(check);
                 }
             }
             TaskMsg::MirrorChecked(check) => {

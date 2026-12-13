@@ -381,7 +381,10 @@ mod tests {
         std::fs::create_dir_all(root.path().join("home").join("books")).unwrap();
         let ctx = AppContext::for_tests_with_env(
             root.path(),
-            [("ZLIB_MCP_READ_ONLY", "true"), ("ZLIB_MCP_ALLOWED_DIR", "~/books")],
+            [
+                ("ZLIB_MCP_READ_ONLY", "true"),
+                ("ZLIB_MCP_ALLOWED_DIR", "~/books"),
+            ],
         );
 
         let policy = prepare(&ctx, &cli(&[])).unwrap();
@@ -397,7 +400,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let ctx = AppContext::for_tests_with_env(root.path(), [("ZLIB_MCP_READ_ONLY", "maybe")]);
         let err = prepare(&ctx, &cli(&[])).unwrap_err();
-        assert!(err.contains("ZLIB_MCP_READ_ONLY") && err.contains("maybe"), "{err}");
+        assert!(
+            err.contains("ZLIB_MCP_READ_ONLY") && err.contains("maybe"),
+            "{err}"
+        );
     }
 
     #[test]

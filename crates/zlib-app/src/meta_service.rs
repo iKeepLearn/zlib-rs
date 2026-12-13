@@ -82,10 +82,10 @@ impl MetaService {
             query.isbns.push(normalized);
         } else {
             let isbn = m.identifier("isbn");
-            if !isbn.is_empty() {
-                if let Some(normalized) = zlib_metasource::normalize_isbn(isbn) {
-                    query.isbns.push(normalized);
-                }
+            if !isbn.is_empty()
+                && let Some(normalized) = zlib_metasource::normalize_isbn(isbn)
+            {
+                query.isbns.push(normalized);
             }
         }
 
