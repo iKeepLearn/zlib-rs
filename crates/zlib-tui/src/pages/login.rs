@@ -89,8 +89,9 @@ impl LoginPage {
         self.form_error = None;
         let app = cx.app.clone();
         self.waiting = Some(cx.spawn(self.id, async move {
+            // `login` 直接给出前端该用的会话，失败走新通道（`AppError::Remote`）。
             let result = app.login().login(&email, &password, None).await;
-            TaskMsg::LoggedIn(result.map(Arc::new).map_err(Arc::new))
+            TaskMsg::LoggedIn(result.map_err(Arc::new))
         }));
         Nav::None
     }
@@ -376,8 +377,8 @@ mod tests {
     #[test]
     fn failed_login_stays_on_the_form_and_refocuses_the_password() {
         let mut page = LoginPage::with_email(Some("me@example.com"));
-        let err = Arc::new(zlib_app::AppError::Client(
-            zlib_eapi::ClientError::LoginFailed("bad credentials".into()),
+        let err = Arc::new(zlib_app::AppError::Remote(
+            zlib_domain::RemoteError::LoginFailed("bad credentials".into()),
         ));
         let nav = page.on_task(TaskMsg::LoggedIn(Err(err)), &cx());
         assert!(matches!(nav, Nav::None));
@@ -389,7 +390,7 @@ mod tests {
     #[tokio::test]
     async fn successful_login_navigates_with_the_client() {
         let mut page = LoginPage::with_email(Some("me@example.com"));
-        let client = Arc::new(zlib_eapi::Client::builder().build().unwrap());
+        let client = zlib_app::Session::for_tests();
         let nav = page.on_task(TaskMsg::LoggedIn(Ok(client)), &cx());
         assert!(matches!(nav, Nav::LoggedIn(_)));
     }

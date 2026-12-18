@@ -189,7 +189,10 @@ fn prepare(ctx: &AppContext, args: &McpArgs) -> Result<Policy, String> {
 pub async fn run(ctx: &AppContext, args: McpArgs) -> Result<(), RunError> {
     let policy = prepare(ctx, &args).map_err(RunError::Usage)?;
 
-    tracing::info!(version = zlib_eapi::VERSION, "starting MCP server on stdio");
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        "starting MCP server on stdio"
+    );
     tokio::select! {
         result = protocol::serve(tokio::io::stdin(), tokio::io::stdout(), policy, ctx.clone()) => result.map_err(RunError::Io),
         // Ctrl-C / 终止信号：立刻退出，不等宽限期。

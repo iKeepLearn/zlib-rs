@@ -18,8 +18,8 @@ use ratatui::layout::Rect;
 use ratatui_image::protocol::Protocol;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
-use zlib_app::{AppContext, AppError, DownloadOutcome};
-use zlib_eapi::{Book, Client, CoverError, DomainCheck, UserProfile};
+use zlib_app::{AppContext, AppError, DownloadOutcome, Session};
+use zlib_domain::{Book, CoverError, DomainCheck, UserProfile};
 
 use crate::theme::Theme;
 
@@ -52,7 +52,7 @@ pub struct BookPage {
 }
 
 pub enum TaskMsg {
-    LoggedIn(Result<Arc<Client>, Err>),
+    LoggedIn(Result<Session, Err>),
     LoggedOut(Result<(), Err>),
     Books {
         page: u32,
@@ -79,7 +79,7 @@ pub enum TaskMsg {
         check: DomainCheck,
     },
     /// 切换域名的结果：已登录时带回用新域名重建的客户端。
-    DomainSwitched(Result<(String, Option<Arc<Client>>), Err>),
+    DomainSwitched(Result<(String, Option<Session>), Err>),
     MirrorChecked(DomainCheck),
     MirrorSaved(Result<String, Err>),
     MirrorRemoved(Result<String, Err>),
@@ -126,8 +126,8 @@ pub enum Nav {
     SetTheme(String),
     /// 主题选择器的实时预览；`None` 恢复已生效的主题。
     PreviewTheme(Option<String>),
-    LoggedIn(Arc<Client>),
-    SetClient(Option<Arc<Client>>),
+    LoggedIn(Session),
+    SetClient(Option<Session>),
     Logout,
     /// 像在命令面板里输入的一样执行一条命令（`/search dune`）。
     Run(String),
@@ -154,7 +154,7 @@ impl Nav {
 #[derive(Clone)]
 pub struct Cx {
     pub tx: UnboundedSender<Event>,
-    pub client: Option<Arc<Client>>,
+    pub client: Option<Session>,
     pub width: u16,
     pub height: u16,
     /// 应用上下文：配置目录、环境、家目录都从它来。页面通过它使用各个服务

@@ -3,11 +3,15 @@
 //!
 //! 入口是 [`LoginApi`]（`ctx.login()`，绑定到一个 [`AppContext`]）。
 
-use zlib_config::Session;
-use zlib_eapi::{AllowedDomain, Client, ClientError};
+// 落盘的会话（cookie + 域名）。与前端用的 `crate::session::Session`（带传输层客户端的句柄）重名，
+// 所以这里改个别名，避免两者混淆。
+use zlib_config::Session as StoredSession;
+use zlib_domain::RemoteError;
+use zlib_eapi::{AllowedDomain, Client};
 
 use crate::context::AppContext;
 use crate::errors::{AppError, Result};
+use crate::session::Session;
 use crate::settings_service::DEFAULT_DOMAIN;
 
 /// 绑定到一个 [`AppContext`] 的登录服务。
@@ -20,9 +24,26 @@ impl<'a> LoginApi<'a> {
         Self { ctx }
     }
 
-    /// 执行登录并持久化会话。成功后返回已登录的 `Client`，调用方可以直接
-    /// 继续用它发起后续请求，不需要重新从磁盘加载。
+    /// 执行登录并持久化会话。成功后返回已登录的 [`Session`]，调用方可以直接
+    /// 继续用它发起后续请求，不需要重新从磁盘加载。失败是 [`AppError::Remote`]。
     pub async fn login(
+        &self,
+        email: &str,
+        password: &str,
+        domain_override: Option<&str>,
+    ) -> Result<Session> {
+        self.login_client(email, password, domain_override)
+            .await
+            .map(Session::new)
+    }
+
+    /// 从磁盘恢复已登录的 [`Session`]；会话不存在或为空时是 `RemoteError::NotLoggedIn`。
+    pub async fn load_session(&self) -> Result<Session> {
+        self.load_client().await.map(Session::new)
+    }
+
+    /// 登录并落盘，返回底层客户端。前端不直接用它，只给 [`LoginApi::login`] 包成会话。
+    async fn login_client(
         &self,
         email: &str,
         password: &str,
@@ -34,7 +55,7 @@ impl<'a> LoginApi<'a> {
         client.login(email, password).await?;
 
         let cookies = client.cookies().await;
-        let session = Session {
+        let session = StoredSession {
             cookies,
             domain: domain.into_inner(),
         };
@@ -46,11 +67,11 @@ impl<'a> LoginApi<'a> {
         Ok(client)
     }
 
-    /// 从磁盘恢复已登录的 `Client`；会话不存在或为空时返回 `NotLoggedIn`。
-    pub async fn load_client(&self) -> Result<Client> {
+    /// 从磁盘恢复已登录的底层客户端；会话不存在或为空时返回 `NotLoggedIn`。
+    async fn load_client(&self) -> Result<Client> {
         let session = self.ctx.store().load_session().map_err(AppError::from)?;
         if session.cookies.is_empty() {
-            return Err(AppError::Client(ClientError::NotLoggedIn));
+            return Err(AppError::Remote(RemoteError::NotLoggedIn));
         }
         // 会话里的域名要在**当前**信任的镜像里校验：镜像被取消信任之后，旧会话不会继续把凭据发过去。
         let domain = self.ctx.parse_domain(&session.domain)?;
@@ -117,8 +138,8 @@ mod tests {
         (root, ctx)
     }
 
-    fn session(domain: &str) -> Session {
-        Session {
+    fn session(domain: &str) -> StoredSession {
+        StoredSession {
             cookies: HashMap::from([
                 ("remix_userid".to_string(), "1".to_string()),
                 ("remix_userkey".to_string(), "k".to_string()),
@@ -133,7 +154,7 @@ mod tests {
         // 现在用一个与真实配置隔离的上下文，断言永远会执行。
         let (_root, ctx) = context();
         match ctx.login().load_client().await {
-            Err(AppError::Client(ClientError::NotLoggedIn)) => {}
+            Err(AppError::Remote(RemoteError::NotLoggedIn)) => {}
             other => panic!("expected NotLoggedIn, got {:?}", other.map(|_| ())),
         }
         assert!(!ctx.login().has_session());
@@ -166,7 +187,7 @@ mod tests {
         assert!(
             matches!(
                 &err,
-                AppError::Client(ClientError::Domain(DomainError::DomainNotAllowed(_)))
+                AppError::Remote(RemoteError::Domain(DomainError::DomainNotAllowed(_)))
             ),
             "{err:?}"
         );
@@ -176,7 +197,7 @@ mod tests {
     async fn an_empty_session_counts_as_not_logged_in() {
         let (_root, ctx) = context();
         ctx.store()
-            .save_session(&Session {
+            .save_session(&StoredSession {
                 cookies: HashMap::new(),
                 domain: "https://z-lib.gd".to_string(),
             })
@@ -184,7 +205,7 @@ mod tests {
         assert!(!ctx.login().has_session());
         assert!(matches!(
             ctx.login().load_client().await.map(|_| ()),
-            Err(AppError::Client(ClientError::NotLoggedIn))
+            Err(AppError::Remote(RemoteError::NotLoggedIn))
         ));
     }
 
@@ -247,9 +268,51 @@ mod tests {
         assert!(
             matches!(
                 &err,
-                AppError::Client(ClientError::Domain(DomainError::DomainNotAllowed(_)))
+                AppError::Remote(RemoteError::Domain(DomainError::DomainNotAllowed(_)))
             ),
             "{err:?}"
         );
+    }
+
+    // ---- 会话类 API：新的错误通道 ---------------------------------------------------
+
+    #[tokio::test]
+    async fn load_session_without_a_saved_session_reports_not_logged_in_on_the_remote_channel() {
+        let (_root, ctx) = context();
+        let err = ctx.login().load_session().await.map(|_| ()).unwrap_err();
+        assert!(
+            matches!(err, AppError::Remote(zlib_domain::RemoteError::NotLoggedIn)),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_on_a_distrusted_mirror_fails_with_a_domain_error_on_the_remote_channel() {
+        // 域名校验发生在旧通道的内部（`parse_domain`）；`load_session` 必须把它也转到新通道，
+        // 否则前端会在同一个函数的不同失败里看到两种错误类型。
+        let (_root, ctx) = context();
+        ctx.store()
+            .save_session(&session("https://gone.example"))
+            .unwrap();
+        let err = ctx.login().load_session().await.map(|_| ()).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                AppError::Remote(zlib_domain::RemoteError::Domain(
+                    DomainError::DomainNotAllowed(_)
+                ))
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn load_session_restores_a_logged_in_session() {
+        let (_root, ctx) = context();
+        ctx.store()
+            .save_session(&session("https://z-lib.gd"))
+            .unwrap();
+        let s = ctx.login().load_session().await.unwrap();
+        assert_eq!(s.domain(), "https://z-lib.gd");
     }
 }

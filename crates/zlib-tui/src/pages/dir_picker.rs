@@ -14,8 +14,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use zlib_app::{AppContext, AppError};
-use zlib_eapi::{Book, Client};
+use zlib_app::{AppContext, AppError, Session};
+use zlib_domain::Book;
 
 use crate::input::TextInput;
 use crate::keys;
@@ -27,7 +27,7 @@ use crate::widgets::{self, bold, fg, list_row};
 
 enum Target {
     Download {
-        client: Arc<Client>,
+        client: Session,
         book_ref: String,
         title: String,
     },
@@ -121,7 +121,7 @@ impl DirPicker {
         }
     }
 
-    pub fn for_download(app: &AppContext, client: Arc<Client>, book: &Book) -> Self {
+    pub fn for_download(app: &AppContext, client: Session, book: &Book) -> Self {
         Self::base(
             app,
             Target::Download {
@@ -140,7 +140,7 @@ impl DirPicker {
     fn at(target_download: bool, dir: PathBuf) -> Self {
         let target = if target_download {
             Target::Download {
-                client: Arc::new(Client::builder().build().unwrap()),
+                client: Session::for_tests(),
                 book_ref: "1:h".into(),
                 title: "Dune".into(),
             }
@@ -718,7 +718,7 @@ mod tests {
     fn save_failure_keeps_the_dialog_open_with_the_reason() {
         let mut p = DirPicker::at(false, PathBuf::from("/"));
         p.saving = true;
-        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::EapiRejected(
+        let err = Arc::new(AppError::Remote(zlib_domain::RemoteError::EapiRejected(
             "disk says no".into(),
         )));
         let nav = p.on_task(TaskMsg::DirSaved(Err(err)), &cx());

@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Value, json};
 use zlib_app::{Advice, AppError};
-use zlib_eapi::{Book, DownloadHistoryItem, DownloadHistoryResult, SearchResult};
+use zlib_domain::{Book, DownloadHistoryItem, DownloadHistoryResult, SearchResult};
 
 /// 选书和下载需要的最小字段集合。
 pub fn compact_book(book: &Book) -> Value {
@@ -247,7 +247,7 @@ fn mcp_hint(advice: Advice) -> Option<String> {
 mod tests {
     use super::*;
     use zlib_app::WeReadError;
-    use zlib_eapi::{ClientError, DomainError};
+    use zlib_domain::{DomainError, RemoteError, UnreachableKind};
 
     fn book() -> Book {
         Book {
@@ -421,10 +421,10 @@ mod tests {
 
     #[test]
     fn login_errors_tell_the_agent_to_ask_the_user_never_for_credentials() {
-        let not_logged_in = format_error(&AppError::Client(ClientError::NotLoggedIn));
+        let not_logged_in = format_error(&AppError::Remote(RemoteError::NotLoggedIn));
         assert!(not_logged_in.contains("zlib login"), "{not_logged_in}");
         assert!(not_logged_in.contains("Ask the user"), "{not_logged_in}");
-        let expired = format_error(&AppError::Client(ClientError::SessionExpired));
+        let expired = format_error(&AppError::Remote(RemoteError::SessionExpired));
         assert!(
             expired.contains("expired") && expired.contains("zlib login"),
             "{expired}"
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn bot_protection_errors_point_at_check_domains_and_hide_the_full_url() {
-        let err = AppError::Client(ClientError::BotProtection {
+        let err = AppError::Remote(RemoteError::BotProtection {
             status_code: 513,
             url: "https://z-lib.example/eapi/x?token=SECRET".into(),
         });
@@ -444,9 +444,33 @@ mod tests {
     }
 
     #[test]
+    fn an_unreachable_server_points_at_check_domains_for_every_kind_of_failure() {
+        // 以前这条路径要构造一个真实的 `reqwest::Error` 才能测，所以没有测试。
+        // 现在连接失败是带分类的语义错误，不需要任何 HTTP 库就能覆盖每一种原因。
+        for kind in [
+            UnreachableKind::Timeout,
+            UnreachableKind::HandshakeTimeout,
+            UnreachableKind::Dns,
+            UnreachableKind::Other,
+        ] {
+            let err = AppError::Remote(RemoteError::Unreachable {
+                host: "z-lib.example".into(),
+                kind,
+                message:
+                    "error sending request for url (https://z-lib.example/eapi/x?token=SECRET)"
+                        .into(),
+                detail: "connection refused".into(),
+            });
+            let text = format_error(&err);
+            assert!(text.contains("check_domains"), "{kind:?}: {text}");
+            assert!(!text.contains("SECRET"), "{kind:?}: {text}");
+        }
+    }
+
+    #[test]
     fn a_refused_domain_is_not_reported_as_a_diamwall_block() {
         // 域名不在允许列表里，是我们自己拒绝访问；说成"被 DiamWall 拦截"会把 agent 带偏。
-        let err = AppError::Client(ClientError::Domain(DomainError::DomainNotAllowed(
+        let err = AppError::Remote(RemoteError::Domain(DomainError::DomainNotAllowed(
             "evil.example".into(),
         )));
         let text = format_error(&err);

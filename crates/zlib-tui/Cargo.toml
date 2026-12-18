@@ -1,14 +1,16 @@
 [package]
 name = "zlib-tui"
-description = "TUI frontend (library, ratatui) — depends only on zlib-app/zlib-eapi, never on another frontend; assembled into the `zlib` binary by crates/zlib"
+description = "TUI frontend (library, ratatui) — depends on zlib-app and the pure domain layer only (not the HTTP adapter), never on another frontend; assembled into the `zlib` binary by crates/zlib"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-# 业务用例全部经由 zlib-app；zlib-eapi 目前只用于取领域类型（Book / SearchOptions 等，由它从 zlib-domain 重导出，后续批次会改为经由 zlib-app 取得）。
+# 业务用例全部经由 zlib-app：会话是 `zlib_app::Session`，远端失败是 `zlib_domain::RemoteError`。
+# TUI 不依赖 HTTP 适配器 zlib-eapi（没有 `Client`、`ClientError`、`reqwest`）；
+# 书籍、搜索选项、域名探测结果等词汇类型来自最内层、纯净的 zlib-domain。
 zlib-app = { workspace = true }
-zlib-eapi = { workspace = true }
+zlib-domain = { workspace = true }
 ratatui = { workspace = true }
 crossterm = { workspace = true }
 ratatui-image = { workspace = true }

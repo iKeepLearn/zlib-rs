@@ -8,7 +8,8 @@ use std::path::PathBuf;
 
 use crate::context::AppContext;
 use crate::errors::{AppError, Result};
-use zlib_eapi::Client;
+use crate::session::Session;
+use zlib_domain::RemoteError;
 
 #[derive(Debug, Clone, Default)]
 pub struct DeliveryTargets {
@@ -52,30 +53,34 @@ impl<'a> DownloadApi<'a> {
     /// 这保证了同一套编排逻辑可以被三种前端共享，不需要像 Go 版本那样
     /// 为每种前端重复实现一遍下载后处理流程。
     ///
-    /// 注意：书籍的保存文件名由 `Client::download` 内部从 HTTP 响应的
+    /// 注意：书籍的保存文件名由底层客户端的 `download` 内部从 HTTP 响应的
     /// `Content-Disposition`（或下载 URL 路径）推断，对应 Go 版本
     /// `filenameFromResponse` 的行为——不是由书名拼出来的。这与 Go 版本
     /// 的真实实现一致：服务端返回的文件名往往比书籍元数据更可靠
     /// （例如包含正确的扩展名）。
     pub async fn download_and_deliver(
         &self,
-        client: &Client,
+        session: &Session,
         book_id: &str,
         dest_dir: &std::path::Path,
         targets: DeliveryTargets,
         on_progress: impl FnMut(u64, Option<u64>) + Send,
     ) -> Result<DownloadOutcome> {
-        let book = client.fetch_book(book_id).await.map_err(AppError::from)?;
+        // 失败统一走新的错误通道（`AppError::Remote`）：前端只认语义错误 `RemoteError`，
+        // 下载时的连接失败（超时、被拦截、停滞……）才能和搜索、列表一样被识别成"连接问题"。
+        // `Display` 文案与旧通道逐字相同，命令行和 MCP 的输出不变。
+        let book = session.fetch_book(book_id).await?;
         if book.download_url.is_empty() {
-            return Err(AppError::Client(zlib_eapi::ClientError::DownloadFailed(
-                format!("no download URL available for book {book_id}"),
-            )));
+            return Err(AppError::Remote(RemoteError::DownloadFailed(format!(
+                "no download URL available for book {book_id}"
+            ))));
         }
 
-        let result = client
+        // `?` 把传输层错误在这一刻分类成 `AppError::Remote`（`From<ClientError> for AppError`）。
+        let result = session
+            .client()
             .download(&book.download_url, dest_dir, on_progress)
-            .await
-            .map_err(AppError::from)?;
+            .await?;
 
         let mut deliveries = Vec::new();
 

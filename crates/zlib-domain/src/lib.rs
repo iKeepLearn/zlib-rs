@@ -23,18 +23,24 @@
 //! | [`trust`] | 域名信任规则：`AllowedDomain`、`TrustedMirrors`（值对象，不是全局） |
 //! | [`untrusted_url`] | 来自远端响应的不可信 URL 的字面规则、内网/本机地址判断、`CoverError` |
 //! | [`errors`] | `DomainError`：只含规则违反，不含任何传输错误 |
+//! | [`remote`] | `RemoteError`：远端服务失败的**语义**（需要登录、被拦截、连不上及其原因……），不含任何 HTTP 库的类型 |
+//! | [`domain_check`] | `DomainCheck`、`DomainStatus`：域名探测的结果（纯数据） |
 
 pub mod book;
+pub mod domain_check;
 pub mod errors;
 pub mod history;
+pub mod remote;
 pub mod search;
 pub mod trust;
 pub mod untrusted_url;
 pub mod user;
 
 pub use book::{Book, BookRef, parse_numeric_book_id};
+pub use domain_check::{DomainCheck, DomainStatus};
 pub use errors::DomainError;
 pub use history::{DownloadHistoryItem, DownloadHistoryResult};
+pub use remote::{RemoteError, UnreachableKind};
 pub use search::{Extension, Language, OrderOption, SearchOptions, SearchResult};
 pub use trust::{
     ALLOWED_DOMAIN_SUFFIXES, AllowedDomain, TrustedMirrors, parse_allowed_domain,

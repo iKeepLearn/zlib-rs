@@ -14,8 +14,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
-use zlib_app::{AppContext, AppError, DEFAULT_DOMAIN};
-use zlib_eapi::{DomainCheck, parse_mirror_origin};
+use zlib_app::{AppContext, AppError, DEFAULT_DOMAIN, Session};
+use zlib_domain::{DomainCheck, parse_mirror_origin};
 
 use crate::input::TextInput;
 use crate::keys;
@@ -34,10 +34,10 @@ pub fn is_usable(check: &DomainCheck) -> bool {
 pub fn switch_task(cx: &Cx, id: ScreenId, domain: String) -> AbortHandle {
     let app = cx.app.clone();
     cx.spawn(id, async move {
-        let result: Result<(String, Option<Arc<zlib_eapi::Client>>), AppError> = async {
+        let result: Result<(String, Option<Session>), AppError> = async {
             let saved = app.settings().set_preferred_domain(&domain)?;
             let client = if app.login().has_session() {
-                Some(Arc::new(app.login().load_client().await?))
+                Some(app.login().load_session().await?)
             } else {
                 None
             };
@@ -378,7 +378,7 @@ impl Page for DomainPage {
                             // 刚探测过且通过：直接标为可用，避免重复请求。
                             self.rows[i].check = Some(DomainCheck {
                                 domain: origin.clone(),
-                                status: zlib_eapi::DomainStatus::Healthy,
+                                status: zlib_domain::DomainStatus::Healthy,
                                 http_status: Some(200),
                                 final_url: origin.clone(),
                                 detail: String::new(),
@@ -586,7 +586,7 @@ mod tests {
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;
-    use zlib_eapi::DomainStatus;
+    use zlib_domain::DomainStatus;
 
     fn th() -> Theme {
         named_theme(DEFAULT_THEME).unwrap()
@@ -862,7 +862,7 @@ mod tests {
     #[test]
     fn switching_domain_updates_the_marker_and_propagates_the_new_client() {
         let mut p = page(vec![]);
-        let client = Arc::new(zlib_eapi::Client::builder().build().unwrap());
+        let client = Session::for_tests();
         match p.on_task(
             TaskMsg::DomainSwitched(Ok(("https://new.example".into(), Some(client)))),
             &cx(),

@@ -18,8 +18,8 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
-use zlib_app::AppError;
-use zlib_eapi::{Book, Client, DownloadHistoryItem, SearchOptions};
+use zlib_app::{AppError, Session};
+use zlib_domain::{Book, DownloadHistoryItem, SearchOptions};
 
 use crate::cover::{self, CARD_INDENT, CoverStore, Placeholder, Slot};
 use crate::keys;
@@ -94,7 +94,7 @@ struct Details {
 
 pub struct ListPage {
     id: ScreenId,
-    client: Arc<Client>,
+    client: Session,
     source: Source,
     state: State,
     entries: Vec<Entry>,
@@ -113,7 +113,7 @@ pub struct ListPage {
 }
 
 impl ListPage {
-    pub fn new(cx: &Cx, client: Arc<Client>, source: Source) -> Self {
+    pub fn new(cx: &Cx, client: Session, source: Source) -> Self {
         let mut page = Self {
             id: new_id(),
             client,
@@ -344,7 +344,7 @@ impl ListPage {
     }
 }
 
-async fn fetch(client: &Client, source: &Source, page: u32) -> Result<BookPage, AppError> {
+async fn fetch(client: &Session, source: &Source, page: u32) -> Result<BookPage, AppError> {
     let to_entries = |books: Vec<Book>| {
         books
             .into_iter()
@@ -830,7 +830,7 @@ impl Page for ListPage {
                         .fetch_book(&key)
                         .await
                         .map(Box::new)
-                        .map_err(|e| Arc::new(AppError::from(e)));
+                        .map_err(Arc::new);
                     TaskMsg::Detail { key, result }
                 });
             }
@@ -921,12 +921,7 @@ impl Page for ListPage {
                 self.deleting = true;
                 let client = self.client.clone();
                 cx.spawn(self.id, async move {
-                    TaskMsg::Deleted(
-                        client
-                            .delete_download_history(&r)
-                            .await
-                            .map_err(|e| Arc::new(AppError::from(e))),
-                    )
+                    TaskMsg::Deleted(client.delete_download_history(&r).await.map_err(Arc::new))
                 });
                 Nav::None
             }
@@ -1236,7 +1231,7 @@ mod tests {
     fn ready(source: Source, n: usize, size: (u16, u16)) -> ListPage {
         ListPage {
             id: 1,
-            client: Arc::new(Client::builder().build().unwrap()),
+            client: Session::for_tests(),
             source,
             state: State::Ready,
             entries: (0..n)
@@ -1476,7 +1471,7 @@ mod tests {
     #[test]
     fn failed_detail_is_remembered_and_the_list_data_stays() {
         let mut page = ready(Source::Favorites, 2, (80, 24));
-        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::SessionExpired));
+        let err = Arc::new(AppError::Remote(zlib_domain::RemoteError::SessionExpired));
         page.on_task(
             TaskMsg::Detail {
                 key: "0:h0".into(),
@@ -1609,7 +1604,7 @@ mod tests {
     #[test]
     fn failed_delete_keeps_the_entry_and_reports_the_error() {
         let mut page = ready(Source::History, 3, (80, 24));
-        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::EapiRejected(
+        let err = Arc::new(AppError::Remote(zlib_domain::RemoteError::EapiRejected(
             "nope".into(),
         )));
         let nav = page.on_task(TaskMsg::Deleted(Err(err)), &cx_sized(80, 24));
@@ -1700,7 +1695,7 @@ mod tests {
 
     #[test]
     fn connection_failure_shows_recovery_keys_and_resumes_the_same_search() {
-        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::RedirectLoop));
+        let err = Arc::new(AppError::Remote(zlib_domain::RemoteError::RedirectLoop));
         let mut page = ready(
             Source::Search {
                 query: "dune".into(),
@@ -1725,7 +1720,7 @@ mod tests {
 
     #[test]
     fn non_network_failure_has_no_domain_key() {
-        let err = Arc::new(AppError::Client(zlib_eapi::ClientError::SessionExpired));
+        let err = Arc::new(AppError::Remote(zlib_domain::RemoteError::SessionExpired));
         let mut page = ready(Source::Favorites, 0, (80, 24));
         page.state = State::Failed(err);
         assert!(matches!(
@@ -1965,7 +1960,7 @@ mod tests {
         // 3. 失败：标签，没有图片。
         page.covers.finish(
             &url(0),
-            Err(zlib_eapi::CoverError::Unavailable),
+            Err(zlib_domain::CoverError::Unavailable),
             Some(&url(0)),
         );
         let out = draw(120, 30, |f| page.render(f, f.area(), &th));
@@ -2117,7 +2112,7 @@ mod tests {
         page.on_task(
             TaskMsg::Cover {
                 url: url(1),
-                result: Err(zlib_eapi::CoverError::BadImage),
+                result: Err(zlib_domain::CoverError::BadImage),
             },
             &cx_sized(120, 30),
         );

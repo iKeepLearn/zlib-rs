@@ -36,8 +36,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use zlib_config::{Config, ConfigStore, EnvSnapshot, Settings};
-use zlib_domain::{AllowedDomain, DomainError, TrustedMirrors};
-use zlib_eapi::{ClientBuilder, ClientError};
+use zlib_domain::{AllowedDomain, DomainError, RemoteError, TrustedMirrors};
+use zlib_eapi::ClientBuilder;
 
 use crate::domain_service::DomainApi;
 use crate::download_service::DownloadApi;
@@ -197,7 +197,7 @@ impl AppContext {
 }
 
 fn domain_error(err: DomainError) -> AppError {
-    AppError::Client(ClientError::from(err))
+    AppError::Remote(RemoteError::Domain(err))
 }
 
 /// 只打印配置目录、环境变量**名**和家目录——环境里可能有带账号密码的代理地址。

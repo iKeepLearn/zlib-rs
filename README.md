@@ -456,10 +456,10 @@ Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOA
 
 | Go 版（`internal/…`） | Rust 版（`crates/…`） | 职责 |
 | --- | --- | --- |
-| `zlib`（规则与类型部分） | `zlib-domain` | 书籍 / 用户 / 历史模型、搜索条件、域名信任规则（`AllowedDomain`、`TrustedMirrors`）、不可信 URL 规则、领域错误；纯类型与纯函数，不依赖 HTTP，可独立测试 |
+| `zlib`（规则与类型部分） | `zlib-domain` | 书籍 / 用户 / 历史模型、搜索条件、域名信任规则（`AllowedDomain`、`TrustedMirrors`）、不可信 URL 规则、领域错误、远端失败的语义（`RemoteError`：需要登录 / 被拦截 / 连不上及其原因，不含任何 HTTP 库的类型）、域名探测的结果（`DomainCheck`）；纯类型与纯函数，不依赖 HTTP，可独立测试 |
 | `zlib`（网络部分） | `zlib-eapi` | HTTP 客户端、EAPI 协议、下载、域名探测、封面抓取、传输错误类型 |
 | `config` | `zlib-config` | 会话与配置的读写、原子写入（`ConfigStore`：可注入的配置目录，测试用临时目录）；以及纯的设置解析（环境快照 `EnvSnapshot`、代理 `ProxySettings`、带来源的生效设置 `Settings`） |
-| `cli`（用例逻辑） | `zlib-app` | 登录、Cookie 导入、下载、设置、域名（探测一批域名的 `probe_all` 也在这里）、微信读书、元数据用例；前端共用 |
+| `cli`（用例逻辑） | `zlib-app` | 登录、Cookie 导入、下载、设置、域名（探测一批域名的 `probe_all` 也在这里）、微信读书、元数据用例；前端共用。用例运行所需的全部外部事实（配置目录、环境快照、家目录）收在 `AppContext` 里；前端用 `Session` 句柄使用 Z-Library 的各个操作（`login` / `load_session` 返回它；三个前端都不再依赖 `zlib-eapi`，远端失败只有 `AppError::Remote` 一条通道） |
 | `cmd/zlib/main.go` | `zlib` | 唯一的二进制：把三个前端组装成同一棵命令树，自己不含业务逻辑 |
 | `cli`（Cobra 命令） | `zlib-cli`（库） | 命令行 |
 | `cli`（Bubble Tea 外壳） | `zlib-tui`（库） | 终端界面（ratatui） |
@@ -475,7 +475,8 @@ Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOA
 ### 行为上刻意不同的地方
 
 - **前端之间互不依赖**。Go 版把命令行、TUI、MCP 都放在 `internal/cli` 一个包里，互相复用私有函数；这里拆成三个库 crate，业务逻辑只放在 `zlib-app`，再由 `crates/zlib` 这个只负责组装的启动器合成同一个二进制，用户看到的仍是 `zlib` / `zlib tui` / `zlib mcp`。
-- **错误是类型而不是字符串**。Go 版 `errors.go` 里的错误值分成两层：输入违反领域规则（空关键词、域名不在允许列表、书籍引用格式不对）是 `zlib-domain` 的 `DomainError`；传输失败是 `zlib-eapi` 的 `ClientError`，它通过 `ClientError::Domain` 包含前者；`zlib-app` 有自己的 `AppError`，需要时可以精确匹配。
+- **错误是类型而不是字符串**。Go 版 `errors.go` 里的错误值分成两层：输入违反领域规则（空关键词、域名不在允许列表、书籍引用格式不对）是 `zlib-domain` 的 `DomainError`；传输失败在适配器里是 `zlib-eapi` 的 `ClientError`（它通过 `ClientError::Domain` 包含前者），进入 `zlib-app` 的那一刻就被分类成 `zlib-domain` 的语义错误 `RemoteError`（连接失败的原因 `UnreachableKind` 也在此时判定）；前端看到的只有 `AppError::Remote(RemoteError)`，不认识 `ClientError`。
+- **没有隐式的全局状态**。以前"配置目录在哪""环境变量是什么""用户信任了哪些镜像"都是进程级的隐式事实（一张全局镜像表，加上一句"任何会解析域名的入口都必须先调用 `install_user_mirrors()`"）。现在它们是 `zlib-app::AppContext` 的字段：配置目录是可注入的 `ConfigStore`，环境是启动器读一次交进来的 `EnvSnapshot`，信任的镜像在用到时从当前配置现算——没有"忘记安装"这回事，测试用 `AppContext::for_tests(临时目录)` 与真实的 `~/.config` 完全隔离。三个前端（命令行、MCP、TUI）都显式接收 `&AppContext`，旧的静态服务入口和"进程默认上下文"已经整体删除，没有任何全局入口可以绕过它；MCP 的 `ZLIB_MCP_*` 变量和 `--allowed-dir ~/…` 的家目录、TUI 目录选择器里的 `~`、设置页的"被环境变量覆盖"提示，也都取自上下文。TUI 的 `Cx` 里带着一份 `AppContext`，页面通过 `cx.app.settings()` 之类使用服务，需要带进后台任务时先克隆一份。**整个工作区只有启动器的 `main`（`build_context`）读进程环境**——包括日志过滤指令 `RUST_LOG`：启动器取出后交给命令行的 `init_tracing`。这条规矩由两层机制保证：`clippy.toml` 里的 `disallowed-methods` 禁了 `std::env::var` / `var_os` / `vars` / `vars_os` / `set_var` / `remove_var`；`zlib-guard` 的 AST 规则兜底，连 `use std::env::var` 和 `EnvFilter::from_default_env()` 这类间接读环境的写法也拦。
 - **"下一步该做什么"只判断一次**。同一个错误，命令行、TUI、MCP 要给出的建议是一样的（重新登录、换域名、先去微信读书书架核对……），只是说法不同。分类由 `zlib-app` 的 `Advice` 枚举统一给出（`AppError::advice()` / `advice_of`），各前端对它做穷尽的 `match` 来渲染：新增一种建议时，没补上说法的前端会编译失败，而不是悄悄漏掉。
 - **域名经过类型校验**。只有通过 `AllowedDomain` 校验的域名才能发请求，未校验的域名在类型层面就无法进入请求层。
 - **筛选值经过校验**。Go 版把语言、格式原样发给服务端；这里只接受已知的取值，拼写错误会立刻报错而不是得到空结果。
@@ -502,17 +503,19 @@ crates/
 xtask/              统一检查入口
 ```
 
-依赖方向：启动器 `zlib` → 前端（`zlib-cli` / `zlib-tui` / `zlib-mcp`）→ `zlib-app` → `zlib-eapi` / `zlib-config`；`zlib-eapi` → `zlib-domain`。前端之间互不依赖，只有启动器依赖它们。
+依赖方向：启动器 `zlib` → 前端（`zlib-cli` / `zlib-tui` / `zlib-mcp`）→ `zlib-app` → `zlib-eapi` / `zlib-config`；`zlib-eapi` → `zlib-domain`。前端之间互不依赖，只有启动器依赖它们。前端也不依赖 HTTP 适配器 `zlib-eapi`：它们通过 `zlib-app` 的 `Session` 使用 Z-Library，需要的词汇类型（书籍、搜索条件、`RemoteError` 等）直接取自最内层的 `zlib-domain`。
 
 `zlib-guard` 用测试固化了几条无法靠类型系统保证的约定：
 
 - 只有二进制的 `main.rs` 可以调用 `process::exit`。
-- 除 `zlib-config` 外，没有 crate 重新定义 `Session`。
+- 除 `zlib-config`（落盘的会话：cookie 和域名）外，没有 crate 重新定义 `Session`；唯一的例外是 `zlib-app/src/session.rs`，那是前端用的会话句柄，不含 cookie 和凭证，只是同名。
 - `.gitignore` 必须忽略 `target/`。
 - `zlib-eapi` 不得依赖更高层的 crate（`zlib-app` 与三个前端）。
+- 只有 `crates/zlib/src/main.rs` 可以读进程环境（`std::env::var` 等，以及 `EnvFilter::from_default_env()`）；其余代码从 `AppContext::env()` 取值。
 - `zlib-domain` 只能依赖 `serde` / `thiserror` / `url`，源码里不得出现 `std::env` / `std::fs` / `std::process` / `std::thread`，也不得有 `static` 项——它必须保持纯净，`cargo test -p zlib-domain` 才能不需要网络、异步运行时和文件系统。
 - 三个前端 crate 互不依赖；除启动器 `zlib` 外，没有任何 crate 可以依赖前端。
-- 启动器必须依赖全部三个前端（否则对应子命令会悄悄从二进制里消失），且不能依赖 `zlib-app` 等业务层（只允许 `zlib-eapi` 提供版本号）。
+- 前端已经迁移过的底层依赖不得加回来：`zlib-cli`、`zlib-tui`、`zlib-mcp` 都不得直接依赖 `zlib-eapi` 和 `reqwest`（远端失败是 `RemoteError`，不是传输层的 `ClientError`）；`zlib-mcp` 还不得依赖 `zlib-weread` 和 `dirs`。
+- 启动器必须依赖全部三个前端（否则对应子命令会悄悄从二进制里消失），且除前端外只允许依赖 `zlib-eapi`（版本号）和 `zlib-app`（构造应用上下文：读一次环境、打开配置目录）——业务逻辑仍然全在 `zlib-app` 里。
 - `zlib` 是唯一的二进制：前端 crate 不得声明 `[[bin]]`，也不得有 `src/main.rs`。
 
 ## 开发与发布
@@ -552,7 +555,6 @@ git tag v0.2.0 && git push origin v0.2.0
 - **TUI 不支持 Cookie 导入登录**，只有命令行的 `zlib login --cookies`。
 - **封面**：只显示在选中书籍的卡片里，没有逐行缩略图；窗口小于 100 × 20 时不显示；半块字符退化的效果很粗糙；加载失败后本页内不重试；下载历史要等详情回来才有封面；目前只在书单页和详情页有，MCP 和命令行没有。配置了代理（`ZLIB_PROXY` 或系统环境里的代理变量）时不做"域名解析到内网地址"的拦截，因为连接的是代理本身，字面检查和重定向校验仍然生效。
 - **封面没有在真实账号下验证过**：下载、重定向、解码、缓存、DNS 守卫的解析器路径用 GitHub 上的公开图片实测过（`cargo test -p zlib-app -- --ignored real_network`），终端渲染用伪终端和 `TestBackend` 验证过；但各个真实终端（Kitty、WezTerm、iTerm2、Ghostty、Windows Terminal……）里的实际显示效果，以及真实封面 CDN，需要你自己看一遍。
-- **依赖的最低 Rust 版本**：`ratatui-image 12` 要求 1.86、`image 0.25` 要求 1.88，比 `clippy.toml` 里声明的 1.82 更高（CI 本来就用 stable，见 `ci.yml` 的注释）。
 - **`zlib mcp` 缺少的工具**：没有 `send_to_kindle`、`read_metadata`、`lookup_metadata`、`edit_metadata`（对应的 Kindle 和元数据功能还没迁移），`download_book` 没有 `send_to_kindle` / `no_embed` 参数；工具的输出没有声明 `outputSchema`，`download_book` 的 WeRead 结果里没有 `book_id`。
 - **`zlib mcp` 尚未用真实账号验证**：协议、参数校验、目录限制、错误处理有单元测试和进程级测试，也用官方 MCP TypeScript SDK 的客户端连过一次；但登录后的搜索、下载、WeRead 导入需要用你自己的账号走一遍。
 - **未在真实服务器上做完整验证**：协议实现对照 Go 源码逐个端点核对并有单元测试，列表和资料的文本/JSON 输出也有单元测试；但登录、真实书单渲染、完整下载流程需要用你自己的账号走一遍。遇到问题请附上完整的错误输出。

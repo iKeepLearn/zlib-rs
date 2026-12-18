@@ -13,8 +13,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
-use zlib_app::{DeliveryTargets, DownloadOutcome};
-use zlib_eapi::Client;
+use zlib_app::{DeliveryTargets, DownloadOutcome, Session};
 
 use crate::keys;
 use crate::netfail;
@@ -37,7 +36,7 @@ enum State {
 
 pub struct DownloadPage {
     id: ScreenId,
-    client: Arc<Client>,
+    client: Session,
     book_ref: String,
     title: String,
     dir: PathBuf,
@@ -48,13 +47,7 @@ pub struct DownloadPage {
 }
 
 impl DownloadPage {
-    pub fn start(
-        cx: &Cx,
-        client: Arc<Client>,
-        book_ref: String,
-        title: String,
-        dir: PathBuf,
-    ) -> Self {
+    pub fn start(cx: &Cx, client: Session, book_ref: String, title: String, dir: PathBuf) -> Self {
         let mut page = Self {
             id: new_id(),
             client,
@@ -304,7 +297,7 @@ mod tests {
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;
-    use zlib_eapi::ClientError;
+    use zlib_domain::RemoteError;
 
     fn th() -> Theme {
         named_theme(DEFAULT_THEME).unwrap()
@@ -324,7 +317,7 @@ mod tests {
     fn page(state: State) -> DownloadPage {
         DownloadPage {
             id: 1,
-            client: Arc::new(Client::builder().build().unwrap()),
+            client: Session::for_tests(),
             book_ref: "1:h".into(),
             title: "Dune".into(),
             dir: PathBuf::from("/tmp"),
@@ -466,7 +459,7 @@ mod tests {
 
     #[tokio::test]
     async fn failure_stays_on_its_page_and_retry_restarts_the_same_download() {
-        let err = Arc::new(zlib_app::AppError::Client(ClientError::DownloadFailed(
+        let err = Arc::new(zlib_app::AppError::Remote(RemoteError::DownloadFailed(
             "server sent a web page".into(),
         )));
         let mut p = page(State::Failed(err));
@@ -484,7 +477,7 @@ mod tests {
 
     #[test]
     fn download_errors_never_show_signed_urls() {
-        let err = Arc::new(zlib_app::AppError::Client(ClientError::DownloadFailed(
+        let err = Arc::new(zlib_app::AppError::Remote(RemoteError::DownloadFailed(
             "GET https://cdn.example/f?token=SECRET failed".into(),
         )));
         let p = page(State::Failed(err));
@@ -497,7 +490,7 @@ mod tests {
 
     #[test]
     fn connection_failure_names_the_domain_command_instead_of_offering_d() {
-        let err = Arc::new(zlib_app::AppError::Client(ClientError::RedirectLoop));
+        let err = Arc::new(zlib_app::AppError::Remote(RemoteError::RedirectLoop));
         let p = page(State::Failed(err));
         let screen = screen_text(&draw(90, 24, |f| p.render(f, f.area(), &th())));
         assert!(screen.contains("/config domain"), "{screen}");
@@ -512,8 +505,8 @@ mod tests {
             });
             draw(w, h, |f| page(done("/a/b")).render(f, f.area(), &th));
             draw(w, h, |f| {
-                page(State::Failed(Arc::new(zlib_app::AppError::Client(
-                    ClientError::NotLoggedIn,
+                page(State::Failed(Arc::new(zlib_app::AppError::Remote(
+                    RemoteError::NotLoggedIn,
                 ))))
                 .render(f, f.area(), &th)
             });

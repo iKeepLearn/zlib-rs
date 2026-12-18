@@ -25,6 +25,7 @@
 
 use std::error::Error;
 
+use zlib_domain::RemoteError;
 use zlib_eapi::{ClientError, DomainError};
 use zlib_weread::WeReadError;
 
@@ -84,6 +85,19 @@ impl Advice {
         }
     }
 
+    /// 远端服务错误（新通道）的建议。映射与 [`Advice::for_client_error`] 完全一致——
+    /// 迁移期间同一个失败不管走哪个通道，前端给出的建议都必须相同。
+    pub fn for_remote_error(err: &RemoteError) -> Option<Advice> {
+        match err {
+            RemoteError::NotLoggedIn => Some(Advice::SignIn),
+            RemoteError::SessionExpired => Some(Advice::SignInAgain),
+            RemoteError::BotProtection { .. } => Some(Advice::SwitchDomain),
+            RemoteError::Domain(DomainError::DomainNotAllowed(_)) => Some(Advice::UseAllowedDomain),
+            RemoteError::Unreachable { .. } => Some(Advice::CheckConnection),
+            _ => None,
+        }
+    }
+
     /// 微信读书错误的建议。没有专门建议的错误（二维码过期、接口错误……）返回 `None`。
     pub fn for_weread_error(err: &WeReadError) -> Option<Advice> {
         match err {
@@ -104,7 +118,7 @@ impl AppError {
     /// 这个错误对应的下一步建议；没有通用建议时为 `None`。
     pub fn advice(&self) -> Option<Advice> {
         match self {
-            AppError::Client(err) => Advice::for_client_error(err),
+            AppError::Remote(err) => Advice::for_remote_error(err),
             AppError::WeRead(err) => Advice::for_weread_error(err),
             _ => None,
         }
@@ -142,8 +156,9 @@ mod tests {
             .expect_err("an invalid URL must fail to build")
     }
 
+    /// 一个传输层错误经过 `?` 进入 `AppError` 之后的建议（真实路径：`From<ClientError> for AppError`）。
     fn client(err: ClientError) -> Option<Advice> {
-        AppError::Client(err).advice()
+        AppError::from(err).advice()
     }
 
     fn weread(err: WeReadError) -> Option<Advice> {
@@ -268,7 +283,7 @@ mod tests {
         let bare = ClientError::SessionExpired;
         assert_eq!(advice_of(&bare), Some(Advice::SignInAgain));
 
-        let wrapped = AppError::Client(ClientError::SessionExpired);
+        let wrapped = AppError::from(ClientError::SessionExpired);
         assert_eq!(advice_of(&wrapped), Some(Advice::SignInAgain));
 
         let weread = AppError::WeRead(WeReadError::RateLimited(None));
@@ -279,5 +294,90 @@ mod tests {
     fn advice_of_ignores_unrelated_error_types() {
         let io = std::io::Error::other("disk on fire");
         assert_eq!(advice_of(&io), None);
+    }
+
+    // ---- 裸 `ClientError` 和 `AppError` 必须给出相同的建议 ------------------------------
+
+    /// 能不联网构造的每个 `ClientError` 变体，每次调用都新建一个（`ClientError` 不是 `Clone`）。
+    fn client_errors() -> Vec<ClientError> {
+        vec![
+            ClientError::LoginFailed("bad".into()),
+            ClientError::NotLoggedIn,
+            ClientError::SessionExpired,
+            ClientError::Domain(DomainError::EmptyQuery),
+            ClientError::Domain(DomainError::DomainNotAllowed("evil.example".into())),
+            ClientError::BotProtection {
+                status_code: 513,
+                url: "https://z-lib.gd/x".into(),
+            },
+            ClientError::ChallengeFailed,
+            ClientError::RedirectLoop,
+            ClientError::HttpStatus {
+                status: 502,
+                url: "https://z-lib.gd/y".into(),
+            },
+            ClientError::MirrorUnverified,
+            ClientError::EapiRejected("nope".into()),
+            ClientError::DownloadFailed("disk full".into()),
+            ClientError::DownloadStalled(std::time::Duration::from_secs(120)),
+            ClientError::Io(std::io::Error::other("disk on fire")),
+            ClientError::network_from(reqwest_error()),
+        ]
+    }
+
+    #[test]
+    fn a_bare_client_error_and_the_app_error_always_give_the_same_advice() {
+        // 失败模式：直接调用 `zlib-eapi` 的地方（裸 `ClientError`，走 `for_client_error`）和经过
+        // app 用例的地方（`AppError::Remote`，走 `for_remote_error`）对同一个失败建议不同的下一步，
+        // 用户就会在不同的命令里看到互相矛盾的提示。
+        for (bare, wrapped) in client_errors().into_iter().zip(client_errors()) {
+            let text = bare.to_string();
+            let via_bare = advice_of(&bare);
+            let via_app = AppError::from(wrapped).advice();
+            assert_eq!(via_bare, via_app, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_remote_channel_maps_each_actionable_failure_to_its_advice() {
+        let remote = |e: RemoteError| AppError::Remote(e).advice();
+        assert_eq!(remote(RemoteError::NotLoggedIn), Some(Advice::SignIn));
+        assert_eq!(
+            remote(RemoteError::SessionExpired),
+            Some(Advice::SignInAgain)
+        );
+        assert_eq!(
+            remote(RemoteError::BotProtection {
+                status_code: 513,
+                url: String::new()
+            }),
+            Some(Advice::SwitchDomain)
+        );
+        assert_eq!(
+            remote(RemoteError::Domain(DomainError::DomainNotAllowed(
+                "x".into()
+            ))),
+            Some(Advice::UseAllowedDomain)
+        );
+        // 连不上的每一种原因都建议"检查网络"，不因为原因不同而丢掉建议。
+        for kind in [
+            zlib_domain::UnreachableKind::Timeout,
+            zlib_domain::UnreachableKind::HandshakeTimeout,
+            zlib_domain::UnreachableKind::Dns,
+            zlib_domain::UnreachableKind::Other,
+        ] {
+            assert_eq!(
+                remote(RemoteError::Unreachable {
+                    host: "z-lib.gd".into(),
+                    kind,
+                    message: "m".into(),
+                    detail: "d".into(),
+                }),
+                Some(Advice::CheckConnection),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(remote(RemoteError::RedirectLoop), None);
+        assert_eq!(remote(RemoteError::EapiRejected("x".into())), None);
     }
 }

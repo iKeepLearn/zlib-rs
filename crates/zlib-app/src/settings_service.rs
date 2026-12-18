@@ -10,8 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use zlib_domain::DomainError;
-use zlib_eapi::ClientError;
+use zlib_domain::{DomainError, RemoteError};
 
 use crate::context::AppContext;
 use crate::errors::{AppError, Result};
@@ -24,7 +23,7 @@ fn invalid_input(message: impl Into<String>) -> AppError {
 }
 
 fn domain_error(err: DomainError) -> AppError {
-    AppError::Client(ClientError::from(err))
+    AppError::Remote(RemoteError::Domain(err))
 }
 
 /// 绑定到一个 [`AppContext`] 的设置服务。
@@ -325,7 +324,7 @@ mod tests {
         assert!(
             matches!(
                 &err,
-                AppError::Client(ClientError::Domain(DomainError::DomainNotAllowed(_)))
+                AppError::Remote(RemoteError::Domain(DomainError::DomainNotAllowed(_)))
             ),
             "{err:?}"
         );

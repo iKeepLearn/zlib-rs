@@ -6,7 +6,7 @@
 
 use anyhow::{Result, bail};
 use clap::Args;
-use zlib_eapi::{Extension, Language, OrderOption, SearchOptions};
+use zlib_domain::{Extension, Language, OrderOption, SearchOptions};
 
 #[derive(Args, Debug, Default, Clone)]
 pub struct SearchFilters {

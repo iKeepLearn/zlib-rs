@@ -21,6 +21,7 @@ zlib-eapi = { workspace = true }
 zlib-app = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
+dotenvy = "0.15.7"
 
 [dev-dependencies]
 tempfile = { workspace = true }

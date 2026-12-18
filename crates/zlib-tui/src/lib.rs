@@ -19,7 +19,6 @@ mod theme;
 mod widgets;
 
 use std::io::{self, Stdout};
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -31,7 +30,7 @@ use crossterm::terminal::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use zlib_app::AppContext;
+use zlib_app::{AppContext, Session};
 
 use crate::app::App;
 use crate::page::Event;
@@ -96,7 +95,8 @@ fn spawn_ticker(tx: UnboundedSender<Event>) {
 /// 任何全局的"默认上下文"取得它们。
 pub async fn run(ctx: &AppContext) -> Result<()> {
     // 没有会话（或会话域名不再被信任）时得到 None，由 App 打开登录表单。
-    let client = ctx.login().load_client().await.ok().map(Arc::new);
+    // `Session` 自己就是共享句柄（克隆很便宜），不需要再包一层 `Arc`。
+    let client = ctx.login().load_session().await.ok();
     let theme = ctx.settings().theme();
 
     // panic 时先还原终端再打印，否则 backtrace 会写进备用屏幕、随后消失。
@@ -115,7 +115,7 @@ pub async fn run(ctx: &AppContext) -> Result<()> {
 async fn event_loop(
     terminal: &mut Term,
     ctx: &AppContext,
-    client: Option<Arc<zlib_eapi::Client>>,
+    client: Option<Session>,
     theme: Option<String>,
 ) -> Result<()> {
     // 探测终端支持的图片协议要向终端发查询、再从 stdin 读回应，所以必须在输入线程启动

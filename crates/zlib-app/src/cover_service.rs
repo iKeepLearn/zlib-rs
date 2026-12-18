@@ -15,7 +15,9 @@ use std::time::{Duration, SystemTime};
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 use sha2::{Digest, Sha256};
 use zlib_eapi::cover::resolve_cover_url;
-use zlib_eapi::{Client, CoverError, MAX_COVER_BYTES};
+use zlib_eapi::{CoverError, MAX_COVER_BYTES};
+
+use crate::session::Session;
 
 /// 单边最大像素。
 const MAX_DIMENSION: u32 = 4096;
@@ -201,12 +203,12 @@ impl CoverService {
     /// 解码和磁盘读写都放到阻塞线程池：一张 4 MP 的图解码要几十毫秒，
     /// 不能占着异步运行时的工作线程。
     pub async fn load(
-        client: &Client,
+        session: &Session,
         cache: Option<&CoverCache>,
         raw: &str,
     ) -> Result<DynamicImage, CoverError> {
         // 缓存键用解析后的绝对 URL：同一个相对路径在不同镜像下是不同的图。
-        let url = resolve_cover_url(client.domain(), raw)?;
+        let url = resolve_cover_url(session.domain(), raw)?;
         let key = url.as_str().to_string();
 
         if let Some(cache) = cache {
@@ -230,7 +232,7 @@ impl CoverService {
             }
         }
 
-        let bytes = client.fetch_cover(raw).await?;
+        let bytes = session.client().fetch_cover(raw).await?;
         let cache = cache.cloned();
         tokio::task::spawn_blocking(move || {
             let image = decode_cover(&bytes)?;
@@ -518,8 +520,8 @@ mod tests {
 
     // ---- load：只测不需要网络的路径 ----
 
-    fn client() -> Client {
-        Client::builder().build().unwrap()
+    fn client() -> Session {
+        Session::for_tests()
     }
 
     #[tokio::test]
@@ -598,6 +600,7 @@ mod tests {
     #[ignore = "needs network"]
     async fn real_network_follows_a_redirect_to_another_https_host() {
         let bytes = client()
+            .client()
             .fetch_cover(REDIRECTING_PNG)
             .await
             .expect("302 to raw.githubusercontent.com");
@@ -608,6 +611,7 @@ mod tests {
     #[ignore = "needs network"]
     async fn real_network_missing_files_are_unavailable_not_errors_with_details() {
         let err = client()
+            .client()
             .fetch_cover(
                 "https://raw.githubusercontent.com/github/explore/main/definitely/not/here.png",
             )

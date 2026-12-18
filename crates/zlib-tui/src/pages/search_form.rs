@@ -5,13 +5,12 @@
 //! 无效年份留在表单上。语言/格式是多选（Space 切换，Ctrl+A 全选/清空），排序是单选；
 //! 格式一项都不选 = 不限格式。
 
-use std::sync::Arc;
-
 use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use zlib_eapi::{Client, Extension, Language, OrderOption, SearchOptions};
+use zlib_app::Session;
+use zlib_domain::{Extension, Language, OrderOption, SearchOptions};
 
 use crate::input::TextInput;
 use crate::keys;
@@ -160,7 +159,7 @@ const LABEL_W: usize = 12;
 
 pub struct SearchFormPage {
     id: ScreenId,
-    client: Option<Arc<Client>>,
+    client: Option<Session>,
     query: TextInput,
     from_year: TextInput,
     to_year: TextInput,
@@ -179,7 +178,7 @@ impl SearchFormPage {
     pub fn new(
         query: &str,
         opts: SearchOptions,
-        client: Option<Arc<Client>>,
+        client: Option<Session>,
         replaces_list: bool,
     ) -> Self {
         let mut q = TextInput::with_value(query);
@@ -985,7 +984,7 @@ mod tests {
 
     #[tokio::test]
     async fn submit_replaces_the_form_with_a_loading_result_list() {
-        let client = Arc::new(Client::builder().build().unwrap());
+        let client = Session::for_tests();
         let mut page = SearchFormPage::new("dune", SearchOptions::default(), Some(client), false);
         assert!(matches!(
             page.on_key(key(KeyCode::Enter), &cx()),
@@ -995,7 +994,7 @@ mod tests {
 
     #[tokio::test]
     async fn submit_from_the_results_page_pops_the_form_then_replaces_the_old_list() {
-        let client = Arc::new(Client::builder().build().unwrap());
+        let client = Session::for_tests();
         let mut page = SearchFormPage::new("dune", SearchOptions::default(), Some(client), true);
         match page.on_key(ctrl('s'), &cx()) {
             Nav::Many(v) => {

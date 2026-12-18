@@ -172,7 +172,7 @@ impl Server {
             "serverInfo": {
                 "name": "zlib",
                 "title": "Z-Library",
-                "version": zlib_eapi::VERSION,
+                "version": env!("CARGO_PKG_VERSION"),
                 "description": SERVER_DESCRIPTION,
                 "websiteUrl": WEBSITE_URL,
                 "icons": [{ "src": ICON_URL, "mimeType": "image/svg+xml", "sizes": ["any"] }],

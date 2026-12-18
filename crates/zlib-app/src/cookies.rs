@@ -144,7 +144,7 @@ pub fn session_from_cookie_text(
     now_unix: i64,
 ) -> Result<Session> {
     let domain = parse_allowed_domain(domain, mirrors)
-        .map_err(|e| AppError::Client(e.into()))?
+        .map_err(|e| AppError::Remote(zlib_domain::RemoteError::Domain(e)))?
         .into_inner();
     let cookies = parse_netscape_cookies(text, &domain, now_unix)?;
     if cookies.is_empty() {

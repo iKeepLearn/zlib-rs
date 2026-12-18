@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
-use zlib_app::{AppContext, AppError, DeliveryTargets};
-use zlib_eapi::{DomainCheck, Extension, Language, OrderOption, SearchOptions};
+use zlib_app::{AppContext, AppError, DeliveryTargets, Session};
+use zlib_domain::{DomainCheck, Extension, Language, OrderOption, SearchOptions};
 
 use crate::args::{ArgSpec, Args, input_schema};
 use crate::output::{
@@ -390,11 +390,11 @@ fn fail<E: Into<AppError>>(err: E) -> String {
     format_error(&err.into())
 }
 
-async fn load_client(ctx: &ToolContext) -> Result<zlib_eapi::Client, String> {
+async fn load_session(ctx: &ToolContext) -> Result<Session, String> {
     // 每次调用都重新读会话：用户可能刚在终端里登录或登出，不能用进程启动时的旧状态。
     ctx.app
         .login()
-        .load_client()
+        .load_session()
         .await
         .map_err(|e| format_error(&e))
 }
@@ -499,8 +499,8 @@ async fn search_books(ctx: &ToolContext, args: &Args) -> ToolResult {
     let page = to_u32(args.int("page").unwrap_or(1), "page")?;
     let count = to_u32(args.int("count").unwrap_or(DEFAULT_SEARCH_COUNT), "count")?;
 
-    let client = load_client(ctx).await?;
-    let result = client
+    let session = load_session(ctx).await?;
+    let result = session
         .search(query, page, count, opts.as_ref())
         .await
         .map_err(fail)?;
@@ -508,8 +508,8 @@ async fn search_books(ctx: &ToolContext, args: &Args) -> ToolResult {
 }
 
 async fn get_book(ctx: &ToolContext, args: &Args) -> ToolResult {
-    let client = load_client(ctx).await?;
-    let book = client
+    let session = load_session(ctx).await?;
+    let book = session
         .fetch_book(args.required_str("id"))
         .await
         .map_err(fail)?;
@@ -517,34 +517,34 @@ async fn get_book(ctx: &ToolContext, args: &Args) -> ToolResult {
 }
 
 async fn get_recommended_books(ctx: &ToolContext) -> ToolResult {
-    let client = load_client(ctx).await?;
-    let books = client.recommended_books().await.map_err(fail)?;
+    let session = load_session(ctx).await?;
+    let books = session.recommended_books().await.map_err(fail)?;
     Ok(ToolOutput::ok(compact_books(&books)))
 }
 
 async fn get_most_popular_books(ctx: &ToolContext) -> ToolResult {
-    let client = load_client(ctx).await?;
-    let books = client.most_popular_books().await.map_err(fail)?;
+    let session = load_session(ctx).await?;
+    let books = session.most_popular_books().await.map_err(fail)?;
     Ok(ToolOutput::ok(compact_books(&books)))
 }
 
 async fn get_saved_books(ctx: &ToolContext, args: &Args) -> ToolResult {
     let page = to_u32(args.int("page").unwrap_or(1), "page")?;
-    let client = load_client(ctx).await?;
-    let result = client.saved_books(page).await.map_err(fail)?;
+    let session = load_session(ctx).await?;
+    let result = session.saved_books(page).await.map_err(fail)?;
     Ok(ToolOutput::ok(compact_book_page(&result)))
 }
 
 async fn get_download_history(ctx: &ToolContext, args: &Args) -> ToolResult {
     let page = to_u32(args.int("page").unwrap_or(1), "page")?;
-    let client = load_client(ctx).await?;
-    let result = client.download_history(page).await.map_err(fail)?;
+    let session = load_session(ctx).await?;
+    let result = session.download_history(page).await.map_err(fail)?;
     compact_history_page(&result, args.str("format")).map(ToolOutput::ok)
 }
 
 async fn get_profile(ctx: &ToolContext) -> ToolResult {
-    let client = load_client(ctx).await?;
-    let profile = client.profile().await.map_err(fail)?;
+    let session = load_session(ctx).await?;
+    let profile = session.profile().await.map_err(fail)?;
     // `UserProfile` 刻意不含任何认证凭据字段，可以整体返回。
     serde_json::to_value(&profile)
         .map(ToolOutput::ok)
@@ -661,7 +661,7 @@ async fn download_book(ctx: &ToolContext, args: &Args) -> ToolResult {
         ctx.policy.allowed_dir.as_deref(),
     )?;
 
-    let client = load_client(ctx).await?;
+    let session = load_session(ctx).await?;
 
     let mut throttle = ProgressThrottle::default();
     let reporter = ctx.progress.clone();
@@ -681,7 +681,7 @@ async fn download_book(ctx: &ToolContext, args: &Args) -> ToolResult {
     let outcome = ctx
         .app
         .downloads()
-        .download_and_deliver(&client, id, &dir, targets, on_progress)
+        .download_and_deliver(&session, id, &dir, targets, on_progress)
         .await
         .map_err(|e| format_error(&e))?;
 
@@ -715,8 +715,8 @@ async fn download_book(ctx: &ToolContext, args: &Args) -> ToolResult {
 
 async fn delete_download_history(ctx: &ToolContext, args: &Args) -> ToolResult {
     let id = args.required_str("id");
-    let client = load_client(ctx).await?;
-    client.delete_download_history(id).await.map_err(fail)?;
+    let session = load_session(ctx).await?;
+    session.delete_download_history(id).await.map_err(fail)?;
     Ok(ToolOutput::ok(json!({ "success": true, "id": id })))
 }
 
@@ -1116,7 +1116,7 @@ mod tests {
     fn no_domain_message_lists_each_failure_and_hints_at_the_proxy() {
         let check = DomainCheck {
             domain: "https://z-lib.example".into(),
-            status: zlib_eapi::DomainStatus::NetworkError,
+            status: zlib_domain::DomainStatus::NetworkError,
             http_status: None,
             final_url: String::new(),
             detail: "connection refused at https://z-lib.example/eapi/x?k=SECRET".into(),

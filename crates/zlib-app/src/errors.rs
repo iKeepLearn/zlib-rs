@@ -9,8 +9,11 @@
 
 #[derive(thiserror::Error, Debug)]
 pub enum AppError {
+    /// 远端服务失败的语义：需要登录、被拦截、连不上及其原因……
+    /// 里面是 `zlib-domain` 的 [`zlib_domain::RemoteError`]，不含任何 HTTP 库的类型，
+    /// 所以前端不需要认识 `zlib-eapi`。这是远端失败**唯一**的通道。
     #[error(transparent)]
-    Client(#[from] zlib_eapi::ClientError),
+    Remote(#[from] zlib_domain::RemoteError),
     #[error(transparent)]
     Config(#[from] zlib_config::ConfigError),
     #[error(transparent)]
@@ -29,6 +32,14 @@ pub enum AppError {
     NoMetadataQuery,
     #[error("no changes were selected to apply")]
     NoChangesSelected,
+}
+
+/// app 内部用 `?` 处理传输层错误时的转换：在这一刻就分类成语义错误（适配器里的
+/// `From<ClientError> for RemoteError`），不会有一个 `ClientError` 原样漏给前端。
+impl From<zlib_eapi::ClientError> for AppError {
+    fn from(err: zlib_eapi::ClientError) -> Self {
+        AppError::Remote(zlib_domain::RemoteError::from(err))
+    }
 }
 
 pub type Result<T> = std::result::Result<T, AppError>;

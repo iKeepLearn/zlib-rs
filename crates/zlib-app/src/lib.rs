@@ -22,6 +22,7 @@ pub mod download_service;
 pub mod errors;
 pub mod login_service;
 pub mod meta_service;
+pub mod session;
 pub mod settings_service;
 pub mod weread_service;
 
@@ -33,6 +34,7 @@ pub use download_service::{DeliveryOutcome, DeliveryTargets, DownloadApi, Downlo
 pub use errors::{AppError, Result};
 pub use login_service::LoginApi;
 pub use meta_service::{ApplyOutcome, FetchOutcome, FileMetadata, MetaService};
+pub use session::Session;
 pub use settings_service::{DEFAULT_DOMAIN, SettingsApi};
 pub use weread_service::WeReadApi;
 

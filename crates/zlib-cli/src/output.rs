@@ -9,7 +9,7 @@
 
 use serde_json::{Value, json};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
-use zlib_eapi::{
+use zlib_domain::{
     Book, DomainCheck, DownloadHistoryItem, DownloadHistoryResult, SearchResult, UserProfile,
 };
 
@@ -237,7 +237,7 @@ pub fn json_line(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zlib_eapi::DownloadLimit;
+    use zlib_domain::DownloadLimit;
 
     fn book(i: u32) -> Book {
         Book {
@@ -386,7 +386,7 @@ mod tests {
     fn doctor_text_marks_the_current_domain() {
         let check = |d: &str| DomainCheck {
             domain: d.into(),
-            status: zlib_eapi::DomainStatus::Healthy,
+            status: zlib_domain::DomainStatus::Healthy,
             http_status: Some(200),
             final_url: d.into(),
             detail: String::new(),

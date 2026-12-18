@@ -8,7 +8,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use tokio::task::AbortHandle;
-use zlib_eapi::DomainCheck;
+use zlib_domain::DomainCheck;
 
 use crate::keys;
 use crate::page::{Cx, Nav, Page, ScreenId, TaskMsg, new_id};
@@ -217,7 +217,7 @@ mod tests {
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;
-    use zlib_eapi::DomainStatus;
+    use zlib_domain::DomainStatus;
 
     fn th() -> Theme {
         named_theme(DEFAULT_THEME).unwrap()

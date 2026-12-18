@@ -219,6 +219,12 @@ fn test_no_crate_redefines_session_struct_outside_config() {
         if path.to_string_lossy().contains("zlib-config") {
             continue;
         }
+        // 唯一的例外：`zlib-app` 的前端会话句柄（包着传输层客户端，不含 cookie 和凭证）。
+        // 它和落盘的 `zlib_config::Session` 是两回事，只是同名；只放行这一个文件，
+        // 其它任何文件再定义 `Session` 仍然报错。
+        if path.ends_with("zlib-app/src/session.rs") {
+            continue;
+        }
         let Ok(src) = fs::read_to_string(&path) else {
             continue;
         };
@@ -396,10 +402,26 @@ fn test_zlib_domain_source_is_pure() {
 /// - `zlib-mcp` → `zlib-weread`：微信读书错误的"下一步建议"由 `zlib_app::Advice` 统一给出，
 ///   MCP 只负责把它写成 agent 能照着做的话，不再按 `WeReadError` 的具体变体判断。
 ///   （测试里需要构造 `WeReadError` 时用 `zlib_app::WeReadError`。）
+/// - `zlib-mcp` → `zlib-eapi`、`reqwest`：MCP 只通过 `zlib_app::Session` 使用 Z-Library，
+///   不认识传输层。远端失败是 `zlib-domain` 的语义错误 `RemoteError`（连不上的原因已经分好类），
+///   不再是 HTTP 适配器的 `ClientError`。
+/// - `zlib-cli` → `zlib-eapi`、`reqwest`：命令行只通过 `zlib_app::Session` 使用 Z-Library，
+///   不认识传输层；远端失败是 `zlib-domain` 的语义错误 `RemoteError`。
+/// - `zlib-tui` → `zlib-eapi`、`reqwest`：TUI 只通过 `zlib_app::Session` 使用 Z-Library，
+///   不认识传输层；远端失败是 `zlib-domain` 的 `RemoteError`，连接失败的原因（`UnreachableKind`）
+///   由适配器判定，TUI 不再按错误文本里的关键字去猜。书籍、搜索选项等词汇类型直接取自 `zlib-domain`。
 /// - `zlib-mcp` → `dirs`：家目录由应用上下文提供（启动器读一次），MCP 不再自己去问系统。
 ///   `--allowed-dir ~/books` 里的 `~` 通过 `ctx.home_dir()` 展开。
-const FRONTEND_FORBIDDEN_DEPENDENCIES: [(&str, &str); 2] =
-    [("zlib-mcp", "zlib-weread"), ("zlib-mcp", "dirs")];
+const FRONTEND_FORBIDDEN_DEPENDENCIES: [(&str, &str); 8] = [
+    ("zlib-tui", "zlib-eapi"),
+    ("zlib-tui", "reqwest"),
+    ("zlib-mcp", "zlib-weread"),
+    ("zlib-mcp", "dirs"),
+    ("zlib-mcp", "zlib-eapi"),
+    ("zlib-mcp", "reqwest"),
+    ("zlib-cli", "zlib-eapi"),
+    ("zlib-cli", "reqwest"),
+];
 
 #[test]
 fn test_frontends_do_not_depend_on_crates_they_were_migrated_off() {

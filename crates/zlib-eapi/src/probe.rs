@@ -10,10 +10,13 @@ use std::time::Duration;
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE, LOCATION, SET_COOKIE};
 use reqwest::redirect::Policy;
-use serde::Serialize;
 use url::Url;
 
 use zlib_domain::{ALLOWED_DOMAIN_SUFFIXES, TrustedMirrors};
+
+// 结果类型住在领域层（前端和应用层都要认识它，不该为此依赖这个适配器）；这里重导出，
+// 让 `zlib_eapi::probe::DomainCheck` 等旧路径继续可用。
+pub use zlib_domain::{DomainCheck, DomainStatus};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_PROBE_REDIRECTS: usize = 3;
@@ -22,59 +25,6 @@ const PROBE_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleW
 
 /// 每个 Z-Library EAPI 主机都能在未登录时应答的端点。
 pub const EAPI_DOMAINS_INFO_PATH: &str = "/eapi/info/domains";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DomainStatus {
-    Healthy,
-    /// 域名返回了 HTML 挑战页：EAPI 请求在它重新提供 JSON 之前都不可用。
-    Challenged,
-    DiamWallBlocked,
-    RedirectLoop,
-    HttpError,
-    NetworkError,
-    InvalidDomain,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct DomainCheck {
-    pub domain: String,
-    pub status: DomainStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub http_status: Option<u16>,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub final_url: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub detail: String,
-    /// 是否拿到了 Z-Library 自己的 `{"success":1,"domains":[...]}` 应答，
-    /// 而不仅仅是“某种 JSON”。推荐域名的调用方必须检查它：一个主机可以
-    /// 200 返回 `{}` 仍被判为 Healthy。
-    #[serde(skip)]
-    pub zlib_eapi: bool,
-}
-
-impl DomainCheck {
-    fn new(domain: &str) -> Self {
-        Self {
-            domain: domain.to_string(),
-            status: DomainStatus::InvalidDomain,
-            http_status: None,
-            final_url: String::new(),
-            detail: String::new(),
-            zlib_eapi: false,
-        }
-    }
-
-    pub fn is_available(&self) -> bool {
-        self.status == DomainStatus::Healthy
-    }
-
-    /// 可以放心当作 Z-Library 来用：状态健康，**并且**拿到了 Z-Library 自己的应答。
-    /// 一个主机可以对任何请求都返回 200，所以只看状态不够——推荐或信任一个域名之前必须用这个判断。
-    pub fn is_usable(&self) -> bool {
-        self.is_available() && self.zlib_eapi
-    }
-}
 
 #[derive(Debug, Clone, Default)]
 pub struct ProbeOptions {

@@ -15,8 +15,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use tokio::sync::mpsc::UnboundedSender;
-use zlib_app::AppContext;
-use zlib_eapi::{Client, SearchOptions};
+use zlib_app::{AppContext, Session};
+use zlib_domain::SearchOptions;
 
 use crate::home;
 use crate::keys;
@@ -53,7 +53,7 @@ pub struct App {
     palette: Option<Palette>,
     notice: Option<Notice>,
     tx: UnboundedSender<Event>,
-    client: Option<Arc<Client>>,
+    client: Option<Session>,
     size: (u16, u16),
     /// 因为没登录而没能执行的命令；登录成功后自动继续。
     pending: Option<String>,
@@ -65,7 +65,7 @@ impl App {
     pub fn new(
         ctx: AppContext,
         tx: UnboundedSender<Event>,
-        client: Option<Arc<Client>>,
+        client: Option<Session>,
         size: (u16, u16),
         theme: Option<&str>,
     ) -> Self {
@@ -500,7 +500,7 @@ mod tests {
 
     fn signed_in() -> (App, UnboundedReceiver<Event>) {
         let (tx, rx) = unbounded_channel();
-        let client = Arc::new(Client::builder().build().unwrap());
+        let client = Session::for_tests();
         (
             App::new(
                 crate::test_support::app(),
@@ -737,7 +737,7 @@ mod tests {
     async fn successful_login_resumes_the_held_command() {
         let (mut app, _rx) = signed_out();
         app.dispatch("/search dune");
-        let client = Arc::new(Client::builder().build().unwrap());
+        let client = Session::for_tests();
         app.apply(Nav::LoggedIn(client));
         assert!(app.client.is_some() && app.pending.is_none());
         assert_eq!(app.stack.len(), 1, "登录页关闭后进入被拦下的搜索");
@@ -936,8 +936,8 @@ mod tests {
     #[test]
     fn a_failed_logout_keeps_the_session_in_the_ui_and_reports() {
         let (mut app, _rx) = signed_in();
-        let err = Arc::new(zlib_app::AppError::Client(
-            zlib_eapi::ClientError::SessionExpired,
+        let err = Arc::new(zlib_app::AppError::Remote(
+            zlib_domain::RemoteError::SessionExpired,
         ));
         app.handle(Event::Task(APP_ID, TaskMsg::LoggedOut(Err(err))));
         assert!(app.client.is_some());

@@ -6,7 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-zlib-eapi = { workspace = true }
+# 领域层是最内层、纯净（没有 I/O）的类型词汇：Book / SearchOptions / DomainCheck / RemoteError …
+# 前端认识它是合理的；传输层（zlib-eapi / reqwest）则不应该认识——远端失败的语义由它的 `RemoteError` 表达。
+zlib-domain = { workspace = true }
 zlib-app = { workspace = true }
 zlib-weread = { workspace = true }
 zlib-ebookmeta = { workspace = true }

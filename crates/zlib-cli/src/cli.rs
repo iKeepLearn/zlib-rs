@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use zlib_app::{AppContext, DeliveryTargets};
-use zlib_eapi::DomainCheck;
+use zlib_domain::DomainCheck;
 
 use crate::ebookmeta;
 use crate::filters::SearchFilters;
@@ -25,7 +25,7 @@ use crate::spinner::with_spinner;
 use crate::weread;
 
 #[derive(Parser)]
-#[command(name = "zlib", version = zlib_eapi::VERSION, about = "Search, download, and send Z-Library books to Kindle or WeRead; look up and edit e-book metadata. For the interactive interface run `zlib tui`.")]
+#[command(name = "zlib", version = env!("CARGO_PKG_VERSION"), about = "Search, download, and send Z-Library books to Kindle or WeRead; look up and edit e-book metadata. For the interactive interface run `zlib tui`.")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -314,10 +314,10 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             let query = query.join(" ");
             // 先校验参数再联网：敲错 `--ext` 不该先等一次登录/网络。
             let opts = filters.to_options()?;
-            let client = ctx.login().load_client().await?;
+            let session = ctx.login().load_session().await?;
             let result = with_spinner(
                 "Searching…",
-                client.search(&query, page, count, opts.as_ref()),
+                session.search(&query, page, count, opts.as_ref()),
             )
             .await?;
             if json {
@@ -338,8 +338,8 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             Ok(())
         }
         Command::Recommended { full_title, json } => {
-            let client = ctx.login().load_client().await?;
-            let books = with_spinner("Loading…", client.recommended_books()).await?;
+            let session = ctx.login().load_session().await?;
+            let books = with_spinner("Loading…", session.recommended_books()).await?;
             if json {
                 println!("{}", output::json_line(&output::books_json(&books)));
             } else if books.is_empty() {
@@ -350,8 +350,8 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             Ok(())
         }
         Command::Popular { full_title, json } => {
-            let client = ctx.login().load_client().await?;
-            let books = with_spinner("Loading…", client.most_popular_books()).await?;
+            let session = ctx.login().load_session().await?;
+            let books = with_spinner("Loading…", session.most_popular_books()).await?;
             if json {
                 println!("{}", output::json_line(&output::books_json(&books)));
             } else if books.is_empty() {
@@ -366,8 +366,8 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             full_title,
             json,
         } => {
-            let client = ctx.login().load_client().await?;
-            let result = with_spinner("Loading…", client.saved_books(page)).await?;
+            let session = ctx.login().load_session().await?;
+            let result = with_spinner("Loading…", session.saved_books(page)).await?;
             if json {
                 // 与 Go 版本一致：收藏的 JSON 是书的数组。
                 println!("{}", output::json_line(&output::books_json(&result.books)));
@@ -384,8 +384,8 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             full_title,
             json,
         } => {
-            let client = ctx.login().load_client().await?;
-            let result = with_spinner("Loading…", client.download_history(page)).await?;
+            let session = ctx.login().load_session().await?;
+            let result = with_spinner("Loading…", session.download_history(page)).await?;
             if json {
                 println!("{}", output::json_line(&output::history_json(&result)));
             } else if result.items.is_empty() {
@@ -397,8 +397,8 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             Ok(())
         }
         Command::Profile { json } => {
-            let client = ctx.login().load_client().await?;
-            let profile = with_spinner("Loading…", client.profile()).await?;
+            let session = ctx.login().load_session().await?;
+            let profile = with_spinner("Loading…", session.profile()).await?;
             if json {
                 println!("{}", serde_json::to_string(&profile)?);
             } else {
@@ -428,8 +428,8 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
         Command::Mirrors { action } => run_mirrors(ctx, action).await,
         Command::Config { action } => run_config(ctx, action.unwrap_or(ConfigAction::Show)).await,
         Command::DeleteHistory { book_id } => {
-            let client = ctx.login().load_client().await?;
-            with_spinner("Removing…", client.delete_download_history(&book_id)).await?;
+            let session = ctx.login().load_session().await?;
+            with_spinner("Removing…", session.delete_download_history(&book_id)).await?;
             println!("✓ Removed {book_id} from download history");
             Ok(())
         }
@@ -439,7 +439,7 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             send_to_kindle,
             send_to_weread,
         } => {
-            let client = ctx.login().load_client().await?;
+            let session = ctx.login().load_session().await?;
             let dir = dir.map(|d| ctx.expand_tilde(&d.to_string_lossy()));
             let dest_dir = pick_download_dir(dir, ctx.settings().download_dir());
             let targets = DeliveryTargets {
@@ -450,7 +450,7 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             let outcome = ctx
                 .downloads()
                 .download_and_deliver(
-                    &client,
+                    &session,
                     &book_id,
                     &dest_dir,
                     targets,
@@ -511,7 +511,7 @@ async fn run_mirrors(ctx: &AppContext, action: MirrorsAction) -> Result<()> {
             Ok(())
         }
         MirrorsAction::Add { url, yes } => {
-            let origin = zlib_eapi::parse_mirror_origin(&url)?;
+            let origin = zlib_domain::parse_mirror_origin(&url)?;
             if ctx.settings().user_mirrors().contains(&origin) {
                 println!("{origin} is already trusted");
                 return Ok(());
@@ -542,7 +542,7 @@ async fn run_mirrors(ctx: &AppContext, action: MirrorsAction) -> Result<()> {
             Ok(())
         }
         MirrorsAction::Remove { url } => {
-            let origin = zlib_eapi::parse_mirror_origin(&url)?;
+            let origin = zlib_domain::parse_mirror_origin(&url)?;
             if !ctx.settings().user_mirrors().contains(&origin) {
                 bail!("{origin} is not one of your trusted mirrors (see: zlib mirrors list)");
             }
@@ -811,12 +811,12 @@ mod tests {
         let err = no_domain_error(&[
             check(
                 "https://a.example",
-                zlib_eapi::DomainStatus::NetworkError,
+                zlib_domain::DomainStatus::NetworkError,
                 "connection failed",
             ),
             check(
                 "https://b.example",
-                zlib_eapi::DomainStatus::DiamWallBlocked,
+                zlib_domain::DomainStatus::DiamWallBlocked,
                 "",
             ),
         ])

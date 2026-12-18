@@ -10,7 +10,7 @@ use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use zlib_eapi::UserProfile;
+use zlib_domain::UserProfile;
 
 use crate::keys;
 use crate::netfail;
@@ -48,18 +48,14 @@ impl ProfilePage {
         self.state = State::Loading;
         self.scroll = 0;
         let Some(client) = cx.client.clone() else {
-            self.state = State::Failed(Arc::new(zlib_app::AppError::Client(
-                zlib_eapi::ClientError::NotLoggedIn,
+            self.state = State::Failed(Arc::new(zlib_app::AppError::Remote(
+                zlib_domain::RemoteError::NotLoggedIn,
             )));
             return;
         };
         cx.spawn(self.id, async move {
-            TaskMsg::Profile(
-                client
-                    .profile()
-                    .await
-                    .map_err(|e| Arc::new(zlib_app::AppError::from(e))),
-            )
+            // `Session::profile` 的失败已经是 `AppError::Remote`，不需要再转换。
+            TaskMsg::Profile(client.profile().await.map_err(Arc::new))
         });
     }
 
@@ -314,7 +310,8 @@ mod tests {
     use crate::widgets::testing::{draw, screen_text};
     use crossterm::event::KeyCode;
     use tokio::sync::mpsc::unbounded_channel;
-    use zlib_eapi::{ClientError, DownloadLimit};
+    use zlib_domain::DownloadLimit;
+    use zlib_domain::RemoteError;
 
     fn th() -> Theme {
         named_theme(DEFAULT_THEME).unwrap()
@@ -448,7 +445,7 @@ mod tests {
 
     #[test]
     fn connection_error_offers_domain_switch_and_retry() {
-        let err = Arc::new(zlib_app::AppError::Client(ClientError::RedirectLoop));
+        let err = Arc::new(zlib_app::AppError::Remote(RemoteError::RedirectLoop));
         let mut page = ProfilePage {
             id: 1,
             state: State::Failed(err),
@@ -467,7 +464,7 @@ mod tests {
 
     #[test]
     fn session_error_has_no_domain_key() {
-        let err = Arc::new(zlib_app::AppError::Client(ClientError::SessionExpired));
+        let err = Arc::new(zlib_app::AppError::Remote(RemoteError::SessionExpired));
         let mut page = ProfilePage {
             id: 1,
             state: State::Failed(err),
@@ -482,7 +479,7 @@ mod tests {
 
     #[tokio::test]
     async fn retry_after_failure_returns_to_loading() {
-        let err = Arc::new(zlib_app::AppError::Client(ClientError::SessionExpired));
+        let err = Arc::new(zlib_app::AppError::Remote(RemoteError::SessionExpired));
         let mut page = ProfilePage {
             id: 1,
             state: State::Failed(err),

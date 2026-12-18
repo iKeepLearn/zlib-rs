@@ -66,6 +66,7 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    dotenvy::dotenv().ok();
     // 先解析：--help / --version / 用法错误在这里处理并退出（退出码 0 或 2），
     // 此时还没有碰终端、日志或网络。
     let cli = Cli::parse();

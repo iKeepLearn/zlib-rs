@@ -34,7 +34,7 @@ pub fn init_tracing(filter: Option<&str>) {
 }
 
 /// 把顶层错误翻译成人性化文案。对应 Go 版本的 `formatCLIError`：一个
-/// `ClientError::BotProtection` / `DomainNotAllowed` 值得额外提示"运行
+/// `RemoteError::BotProtection` / `DomainNotAllowed` 值得额外提示"运行
 /// `zlib doctor` 换一个可用镜像"，微信读书的几类错误值得提示下一步该做什么，
 /// 而不是只打印原始错误消息。
 ///
@@ -94,28 +94,51 @@ fn cli_hint(advice: zlib_app::Advice) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use zlib_app::AppError;
+    use zlib_domain::{DomainError, RemoteError, UnreachableKind};
+
     use super::*;
 
     #[test]
-    fn adds_doctor_hint_for_bare_client_error() {
-        let err = anyhow::Error::new(zlib_eapi::ClientError::BotProtection {
+    fn adds_doctor_hint_when_the_mirror_is_blocked() {
+        let err = anyhow::Error::new(AppError::Remote(RemoteError::BotProtection {
             status_code: 513,
             url: "https://z-lib.gd/eapi/book/search".to_string(),
-        });
+        }));
         assert!(format_cli_error(&err).contains("zlib doctor"));
     }
 
     #[test]
-    fn adds_doctor_hint_for_app_wrapped_client_error() {
-        let err = anyhow::Error::new(zlib_app::AppError::Client(zlib_eapi::ClientError::Domain(
-            zlib_eapi::DomainError::DomainNotAllowed("evil.example".to_string()),
+    fn adds_doctor_hint_when_the_domain_is_not_allowed() {
+        let err = anyhow::Error::new(AppError::Remote(RemoteError::Domain(
+            DomainError::DomainNotAllowed("evil.example".to_string()),
         )));
         assert!(format_cli_error(&err).contains("zlib doctor"));
     }
 
     #[test]
+    fn a_connection_failure_gets_no_extra_hint_whatever_its_kind() {
+        // 命令行对连接失败不追加提示（错误本身的文案已经带着主机和原因）；
+        // 不能因为连接失败的原因不同，就有的有提示、有的没有。
+        for kind in [
+            UnreachableKind::Timeout,
+            UnreachableKind::HandshakeTimeout,
+            UnreachableKind::Dns,
+            UnreachableKind::Other,
+        ] {
+            let err = anyhow::Error::new(AppError::Remote(RemoteError::Unreachable {
+                host: "z-lib.gd".to_string(),
+                kind,
+                message: "error sending request".to_string(),
+                detail: "connection refused".to_string(),
+            }));
+            assert_eq!(format_cli_error(&err), err.to_string(), "{kind:?}");
+        }
+    }
+
+    #[test]
     fn leaves_unrelated_errors_unchanged() {
-        let err = anyhow::Error::new(zlib_eapi::ClientError::NotLoggedIn);
+        let err = anyhow::Error::new(AppError::Remote(RemoteError::NotLoggedIn));
         let formatted = format_cli_error(&err);
         assert!(!formatted.contains("zlib doctor"));
         assert!(formatted.contains("not logged in"));
@@ -134,12 +157,10 @@ mod tests {
     fn still_finds_the_advice_when_the_error_was_wrapped_with_context() {
         // 调用点用 `.context("…")` 给错误加了一层说明：建议必须照样能被找到，
         // 并且提示前面展示的是产生建议的那一层（原始错误）的文案，而不是这句 context。
-        let err = anyhow::Error::new(zlib_app::AppError::Client(
-            zlib_eapi::ClientError::BotProtection {
-                status_code: 513,
-                url: "https://z-lib.gd/eapi/book/search".to_string(),
-            },
-        ))
+        let err = anyhow::Error::new(AppError::Remote(RemoteError::BotProtection {
+            status_code: 513,
+            url: "https://z-lib.gd/eapi/book/search".to_string(),
+        }))
         .context("while searching");
         let formatted = format_cli_error(&err);
         assert!(formatted.contains("zlib doctor"), "{formatted}");
@@ -149,9 +170,7 @@ mod tests {
     #[test]
     fn errors_whose_advice_has_no_cli_hint_are_printed_unchanged() {
         // 会话过期：错误自己的文案已经说了要重新登录，命令行不再追加一句。
-        let err = anyhow::Error::new(zlib_app::AppError::Client(
-            zlib_eapi::ClientError::SessionExpired,
-        ));
+        let err = anyhow::Error::new(AppError::Remote(RemoteError::SessionExpired));
         assert_eq!(format_cli_error(&err), err.to_string());
     }
 

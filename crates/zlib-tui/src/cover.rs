@@ -16,7 +16,7 @@
 //! （宽 < 100 或高 < 20）时整块不出现，卡片文字照常占满。
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use image::DynamicImage;
 use image::imageops::FilterType;
@@ -28,8 +28,8 @@ use ratatui_image::picker::cap_parser::QueryStdioOptions;
 use ratatui_image::protocol::Protocol;
 use ratatui_image::{Image, Resize};
 use tokio::task::AbortHandle;
-use zlib_app::{CoverCache, CoverService};
-use zlib_eapi::{Client, CoverError};
+use zlib_app::{CoverCache, CoverService, Session};
+use zlib_domain::CoverError;
 
 use crate::page::{Cx, ScreenId, TaskMsg};
 use crate::text;
@@ -290,7 +290,7 @@ impl CoverStore {
 pub fn spawn_load(
     cx: &Cx,
     id: ScreenId,
-    client: Arc<Client>,
+    client: Session,
     picker: Picker,
     cache: Option<CoverCache>,
     url: String,
