@@ -21,7 +21,8 @@ zlib-eapi = { workspace = true }
 zlib-app = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
-dotenvy = "0.15.7"
+# 加载当前目录或最近上级目录的 `.env`；只在启动器里用，见 main.rs 的顺序约束。
+dotenvy = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

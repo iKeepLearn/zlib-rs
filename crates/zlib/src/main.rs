@@ -14,10 +14,11 @@
 //! # 入口里的几个顺序约束
 //!
 //! 1. **先解析参数，再做别的**。`--help`、`--version`、用法错误由 clap 处理并退出，
-//!    不会碰终端、日志、网络，也不会打开配置目录。
+//!    不会碰终端、日志、网络、`.env` 文件，也不会打开配置目录。
 //!
-//!    解析完之后、进入子命令之前，**这里读一次进程环境**并构造应用上下文
-//!    （见 [`build_context`]）：整个工作区只有这个文件读环境变量，其余代码拿到的都是这一份快照。
+//!    解析完之后、进入子命令之前，**先加载 `.env`，这里再读一次进程环境**并构造应用上下文
+//!    （见 [`build_context`]）：整个工作区只有这个文件读环境变量或 `.env`，其余代码拿到的
+//!    都是这一份快照。`.env` 从当前目录或最近的上级目录查找；进程环境里已有的同名变量优先。
 //! 2. **日志按子命令分别初始化**，不能在进程一启动就初始化：全局日志订阅者只能装一次，
 //!    而 `zlib mcp` 的 stdout 是协议通道（日志必须写 stderr 且级别由它自己的参数决定）、
 //!    `zlib tui` 占着终端。
@@ -66,12 +67,15 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    dotenvy::dotenv().ok();
     // 先解析：--help / --version / 用法错误在这里处理并退出（退出码 0 或 2），
-    // 此时还没有碰终端、日志或网络。
+    // 此时还没有碰终端、日志、网络或 `.env`。
     let cli = Cli::parse();
 
-    // 进程环境只在这里读一次，之后以 `&ctx` 显式交给各个前端。
+    // 参数解析成功之后再加载 `.env`，这样 --help / --version 不会读取当前目录的 `.env`。
+    // `dotenvy::dotenv` 不覆盖进程环境里已有的同名变量；找不到或解析失败时直接忽略。
+    dotenvy::dotenv().ok();
+
+    // 进程环境（含刚加载的 `.env`）只在这里读一次，之后以 `&ctx` 显式交给各个前端。
     let ctx = match build_context() {
         Ok(ctx) => ctx,
         Err(err) => {
@@ -93,7 +97,7 @@ fn main() -> ExitCode {
     code
 }
 
-/// 读一次进程环境，打开真实的配置目录，构造应用上下文。
+/// 读一次进程环境（含 `main` 里刚加载的 `.env`），打开真实的配置目录，构造应用上下文。
 ///
 /// 环境变量按 `vars_os` + 有损转换读取：遇到非 UTF-8 的无关变量不能让整个程序启动失败
 /// （`std::env::vars()` 在这种情况下会 panic）。上下文只保留 `ZLIB_*`、标准代理变量和 `RUST_LOG`，
@@ -103,7 +107,8 @@ fn main() -> ExitCode {
 /// 找不到家目录时启动失败，并给出明确的原因。
 ///
 /// **这是整个工作区里唯一允许读进程环境的函数**（clippy 的 `disallowed-methods` 和
-/// `zlib-guard` 的 AST 规则都为它留了例外，其余任何地方读环境都会失败）。
+/// `zlib-guard` 的 AST 规则都为它留了例外，其余任何地方读环境都会失败）。加载 `.env` 同样
+/// 只在启动器 `main` 里发生，且必须在 `Cli::parse()` 之后。
 #[allow(clippy::disallowed_methods)]
 fn build_context() -> Result<zlib_app::AppContext, zlib_app::AppError> {
     let env = std::env::vars_os().map(|(name, value)| {

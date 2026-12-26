@@ -6,7 +6,7 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 
 只有一个可执行文件 `zlib`，三个前端都是它的子命令：
 
-- `zlib <命令>` —— 命令行（登录、搜索与筛选、书单、下载、资料、域名检测、镜像与设置，大多支持 `--json`）
+- `zlib <命令>` —— 命令行（登录、搜索与筛选、书单、下载、资料、域名检测、镜像、设置与自更新，大多支持 `--json`）
 - `zlib tui` —— 终端界面（搜索表单、书单、详情、封面、下载、资料、域名检测、主题）
 - `zlib mcp` —— MCP 服务器（stdio，11 个工具：搜索、详情、书单、历史、资料、域名检测、下载、导入微信读书；详见 [MCP 服务器](#mcp-服务器)）
 
@@ -49,7 +49,8 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 | 电子书元数据（查询 / 编辑） | 🔶 | ❌ | `zlib meta` 只支持 EPUB，只有 Open Library 一个来源，只能“查询后套用候选”，不能手动改字段；MOBI / PDF / FB2 / DOCX 和 Google Books / Goodreads / 豆瓣 / 微信读书来源是占位 |
 | MCP 服务器 | ✅ | – | `zlib mcp`，11 个工具；没有 `send_to_kindle` / 元数据工具（对应功能还没迁移） |
 | Agent 插件 / 站点 / 文档 | ❌ | – | Go 版的 `plugins/`、`packaging/mcpb`、`site/` 没有迁移 |
-| Homebrew / winget / 安装脚本 / `update` | ❌ | – | 目前只有 GitHub Release 二进制 |
+| 自更新（`update`） | ✅ | – | `zlib update` 从 GitHub Releases 下载当前平台文件，校验 `SHA256SUMS.txt` 后替换可执行文件；`--check` 只检查 |
+| Homebrew / winget / 安装脚本 | ❌ | – | 目前只有 GitHub Release 二进制，可用 `zlib update` 升级 |
 
 ## 安装
 
@@ -64,7 +65,7 @@ Z-Library 命令行与终端界面，是 [heartleo/zlib](https://github.com/hear
 | Windows x86_64 | `x86_64-pc-windows-msvc`（`.zip`，其余为 `.tar.gz`） |
 
 压缩包名形如 `zlib-v0.1.0-x86_64-unknown-linux-musl.tar.gz`，里面有 `zlib` 和 `README.md`。命令行、终端界面、MCP 服务器都在这一个文件里：`zlib <命令>` / `zlib tui` / `zlib mcp`。
-同一个 Release 里的 `SHA256SUMS.txt` 可用来校验。
+同一个 Release 里的 `SHA256SUMS.txt` 可用来校验。安装后也可以用 `zlib update` 直接升级到最新的 GitHub Release（见 [更新](#更新)）。
 
 ### 从源码构建
 
@@ -126,6 +127,7 @@ zlib <命令> --help
 | `zlib delete-history <id>` | 从服务器的下载历史里删除一条（本地文件不动）；接受数字 id 或 `id:hash` |
 | `zlib profile` | 账号信息与每日下载额度 |
 | `zlib doctor` | 检查哪些域名可用 |
+| `zlib update [--check]` | 从 GitHub Releases 更新到最新版本；`--check` 只检查是否可用 |
 | `zlib mirrors list \| add <url> \| remove <url>` | 管理你信任的镜像 |
 | `zlib config [show \| download-dir [路径] \| domain [url]]` | 查看或修改设置 |
 
@@ -188,6 +190,19 @@ zlib download 1234567:abcdef1234 --dir ~/Books
 
 - 文件名取自服务器返回的 `Content-Disposition`，不是用书名拼出来的。
 - 下载失败会自动重试（默认 3 次，可用 `ZLIB_DOWNLOAD_RETRIES` 调整），写入使用临时文件 + 原子改名，中途失败不会留下半截文件。
+
+### 更新
+
+`zlib update` 查询 GitHub Release（`iKeepLearn/zlib-rs`）的最新正式版本，下载当前平台的压缩包，用同一 Release 里的 `SHA256SUMS.txt` 校验 SHA-256，然后原子替换正在运行的 `zlib`（保留文件权限）。
+
+```sh
+zlib update            # 有新版本时下载、校验并替换
+zlib update --check    # 只检查是否有新版本，不下载、不替换
+```
+
+- 只替换当前正在运行的可执行文件，因此该文件需要可写；如果当前构建比最新 Release 还新（例如从源码构建的开发版），不会降级。
+- 替换后重启 `zlib` 生效。Windows 上正在运行的旧文件会暂存为 `zlib.exe.old`，下次更新时自动清理。
+- 下载和查询沿用 `ZLIB_PROXY`，环境里的 `HTTPS_PROXY` 等标准代理变量也会被 HTTP 客户端识别。
 
 ### 域名、镜像与设置
 
@@ -418,7 +433,7 @@ claude mcp add zlib -- zlib mcp --allowed-dir ~/Books
 | `ZLIB_COVERS` | TUI | 设为 `off`（或 `0` / `false` / `no`）关闭封面；默认开启，见 [封面](#封面) |
 | `RUST_LOG` | 命令行 | 日志级别，例如 `debug` |
 
-**不读取 `.env` 文件。**
+**`.env` 文件**：参数解析成功后，启动器会从当前目录或最近的上级目录读取 `.env`（由 `dotenvy` 加载；找不到文件不报错，解析失败会被忽略）。进程环境里已经存在的同名变量优先于 `.env` 里的值。`--help`、`--version` 和用法错误不会读取 `.env`。
 
 ## 从 Go 版迁移
 
@@ -444,7 +459,8 @@ Go 版的 `session.json` 里可能有 Rust 版不认识的 `mode` 字段，Rust 
 | `zlib theme` | TUI 的 `/theme` |
 | 不带参数的 `zlib search` / `zlib history`（交互界面） | 用 `zlib tui` |
 | `zlib mcp` | 相同，见 [MCP 服务器](#mcp-服务器) |
-| `zlib kindle ...` / `zlib update` | 未迁移 |
+| `zlib update` | 从 GitHub Release 更新；另支持 `--check` 只检查 |
+| `zlib kindle ...` | 未迁移 |
 
 ### 环境变量对照
 
@@ -457,9 +473,9 @@ Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOA
 | Go 版（`internal/…`） | Rust 版（`crates/…`） | 职责 |
 | --- | --- | --- |
 | `zlib`（规则与类型部分） | `zlib-domain` | 书籍 / 用户 / 历史模型、搜索条件、域名信任规则（`AllowedDomain`、`TrustedMirrors`）、不可信 URL 规则、领域错误、远端失败的语义（`RemoteError`：需要登录 / 被拦截 / 连不上及其原因，不含任何 HTTP 库的类型）、域名探测的结果（`DomainCheck`）；纯类型与纯函数，不依赖 HTTP，可独立测试 |
-| `zlib`（网络部分） | `zlib-eapi` | HTTP 客户端、EAPI 协议、下载、域名探测、封面抓取、传输错误类型 |
+| `zlib`（网络部分） | `zlib-eapi` | HTTP 客户端、EAPI 协议、下载、域名探测、封面抓取、GitHub Release 查询与资产下载、传输错误类型 |
 | `config` | `zlib-config` | 会话与配置的读写、原子写入（`ConfigStore`：可注入的配置目录，测试用临时目录）；以及纯的设置解析（环境快照 `EnvSnapshot`、代理 `ProxySettings`、带来源的生效设置 `Settings`） |
-| `cli`（用例逻辑） | `zlib-app` | 登录、Cookie 导入、下载、设置、域名（探测一批域名的 `probe_all` 也在这里）、微信读书、元数据用例；前端共用。用例运行所需的全部外部事实（配置目录、环境快照、家目录）收在 `AppContext` 里；前端用 `Session` 句柄使用 Z-Library 的各个操作（`login` / `load_session` 返回它；三个前端都不再依赖 `zlib-eapi`，远端失败只有 `AppError::Remote` 一条通道） |
+| `cli`（用例逻辑） | `zlib-app` | 登录、Cookie 导入、下载、设置、域名（探测一批域名的 `probe_all` 也在这里）、微信读书、元数据、自更新用例；前端共用。用例运行所需的全部外部事实（配置目录、环境快照、家目录）收在 `AppContext` 里；前端用 `Session` 句柄使用 Z-Library 的各个操作（`login` / `load_session` 返回它；三个前端都不再依赖 `zlib-eapi`，远端失败只有 `AppError::Remote` 一条通道） |
 | `cmd/zlib/main.go` | `zlib` | 唯一的二进制：把三个前端组装成同一棵命令树，自己不含业务逻辑 |
 | `cli`（Cobra 命令） | `zlib-cli`（库） | 命令行 |
 | `cli`（Bubble Tea 外壳） | `zlib-tui`（库） | 终端界面（ratatui） |
@@ -476,7 +492,7 @@ Go 版的 `.env` / 环境变量里，Rust 版支持 `ZLIB_PROXY`、`ZLIB_DOWNLOA
 
 - **前端之间互不依赖**。Go 版把命令行、TUI、MCP 都放在 `internal/cli` 一个包里，互相复用私有函数；这里拆成三个库 crate，业务逻辑只放在 `zlib-app`，再由 `crates/zlib` 这个只负责组装的启动器合成同一个二进制，用户看到的仍是 `zlib` / `zlib tui` / `zlib mcp`。
 - **错误是类型而不是字符串**。Go 版 `errors.go` 里的错误值分成两层：输入违反领域规则（空关键词、域名不在允许列表、书籍引用格式不对）是 `zlib-domain` 的 `DomainError`；传输失败在适配器里是 `zlib-eapi` 的 `ClientError`（它通过 `ClientError::Domain` 包含前者），进入 `zlib-app` 的那一刻就被分类成 `zlib-domain` 的语义错误 `RemoteError`（连接失败的原因 `UnreachableKind` 也在此时判定）；前端看到的只有 `AppError::Remote(RemoteError)`，不认识 `ClientError`。
-- **没有隐式的全局状态**。以前"配置目录在哪""环境变量是什么""用户信任了哪些镜像"都是进程级的隐式事实（一张全局镜像表，加上一句"任何会解析域名的入口都必须先调用 `install_user_mirrors()`"）。现在它们是 `zlib-app::AppContext` 的字段：配置目录是可注入的 `ConfigStore`，环境是启动器读一次交进来的 `EnvSnapshot`，信任的镜像在用到时从当前配置现算——没有"忘记安装"这回事，测试用 `AppContext::for_tests(临时目录)` 与真实的 `~/.config` 完全隔离。三个前端（命令行、MCP、TUI）都显式接收 `&AppContext`，旧的静态服务入口和"进程默认上下文"已经整体删除，没有任何全局入口可以绕过它；MCP 的 `ZLIB_MCP_*` 变量和 `--allowed-dir ~/…` 的家目录、TUI 目录选择器里的 `~`、设置页的"被环境变量覆盖"提示，也都取自上下文。TUI 的 `Cx` 里带着一份 `AppContext`，页面通过 `cx.app.settings()` 之类使用服务，需要带进后台任务时先克隆一份。**整个工作区只有启动器的 `main`（`build_context`）读进程环境**——包括日志过滤指令 `RUST_LOG`：启动器取出后交给命令行的 `init_tracing`。这条规矩由两层机制保证：`clippy.toml` 里的 `disallowed-methods` 禁了 `std::env::var` / `var_os` / `vars` / `vars_os` / `set_var` / `remove_var`；`zlib-guard` 的 AST 规则兜底，连 `use std::env::var` 和 `EnvFilter::from_default_env()` 这类间接读环境的写法也拦。
+- **没有隐式的全局状态**。以前"配置目录在哪""环境变量是什么""用户信任了哪些镜像"都是进程级的隐式事实（一张全局镜像表，加上一句"任何会解析域名的入口都必须先调用 `install_user_mirrors()`"）。现在它们是 `zlib-app::AppContext` 的字段：配置目录是可注入的 `ConfigStore`，环境是启动器读一次交进来的 `EnvSnapshot`，信任的镜像在用到时从当前配置现算——没有"忘记安装"这回事，测试用 `AppContext::for_tests(临时目录)` 与真实的 `~/.config` 完全隔离。三个前端（命令行、MCP、TUI）都显式接收 `&AppContext`，旧的静态服务入口和"进程默认上下文"已经整体删除，没有任何全局入口可以绕过它；MCP 的 `ZLIB_MCP_*` 变量和 `--allowed-dir ~/…` 的家目录、TUI 目录选择器里的 `~`、设置页的"被环境变量覆盖"提示，也都取自上下文。TUI 的 `Cx` 里带着一份 `AppContext`，页面通过 `cx.app.settings()` 之类使用服务，需要带进后台任务时先克隆一份。**整个工作区只有启动器的 `main` 读进程环境**——解析参数后先加载 `.env`，再由 `build_context` 读一次进程环境做成快照，包括日志过滤指令 `RUST_LOG`：启动器取出后交给命令行的 `init_tracing`。这条规矩由两层机制保证：`clippy.toml` 里的 `disallowed-methods` 禁了 `std::env::var` / `var_os` / `vars` / `vars_os` / `set_var` / `remove_var`；`zlib-guard` 的 AST 规则兜底，连 `use std::env::var`、`EnvFilter::from_default_env()` 这类间接读环境的写法，以及启动器之外的 `.env` 依赖和 `dotenv` 调用也拦。
 - **"下一步该做什么"只判断一次**。同一个错误，命令行、TUI、MCP 要给出的建议是一样的（重新登录、换域名、先去微信读书书架核对……），只是说法不同。分类由 `zlib-app` 的 `Advice` 枚举统一给出（`AppError::advice()` / `advice_of`），各前端对它做穷尽的 `match` 来渲染：新增一种建议时，没补上说法的前端会编译失败，而不是悄悄漏掉。
 - **域名经过类型校验**。只有通过 `AllowedDomain` 校验的域名才能发请求，未校验的域名在类型层面就无法进入请求层。
 - **筛选值经过校验**。Go 版把语言、格式原样发给服务端；这里只接受已知的取值，拼写错误会立刻报错而不是得到空结果。

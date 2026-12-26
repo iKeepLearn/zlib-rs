@@ -106,7 +106,7 @@ mod tests {
         (root, ctx)
     }
 
-    /// 测试替身：`DomainCheck::new` 在 zlib-eapi 里是私有的，字段是公开的。
+    /// 测试替身：直接构造一个确认过是 Z-Library 的健康域名结果。
     fn check(domain: &str) -> DomainCheck {
         DomainCheck {
             domain: domain.to_string(),

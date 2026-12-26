@@ -207,6 +207,101 @@ fn test_only_the_launcher_main_reads_the_process_environment() {
     );
 }
 
+/// `.env` 只允许由启动器的 `main.rs` 加载，而且必须在 `Cli::parse()` 之后：
+/// `--help` / `--version` / 用法错误不应该读取当前目录的 `.env`。
+///
+/// 其余 crate 不得依赖 `dotenvy` / `dotenv`，也不得在源码里引用它们；环境变量只能从
+/// `AppContext::env()` 取得。
+#[test]
+fn test_only_the_launcher_main_loads_dotenv_after_parsing_args() {
+    #[derive(Default)]
+    struct DotenvVisitor {
+        found: Vec<String>,
+    }
+
+    impl<'ast> Visit<'ast> for DotenvVisitor {
+        fn visit_path(&mut self, path: &'ast syn::Path) {
+            let segs: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+            if segs.iter().any(|s| s == "dotenv" || s == "dotenvy") {
+                self.found.push(segs.join("::"));
+            }
+            syn::visit::visit_path(self, path);
+        }
+    }
+
+    let mut scanned = 0;
+    for path in all_source_files("../../crates") {
+        if path.ends_with("crates/zlib/src/main.rs") {
+            continue;
+        }
+        let Ok(src) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(file) = syn::parse_file(&src) else {
+            continue;
+        };
+        let mut visitor = DotenvVisitor::default();
+        visitor.visit_file(&file);
+        assert!(
+            visitor.found.is_empty(),
+            "{}: only the launcher's main.rs may load .env, found {:?}; \
+             take environment values from AppContext::env() instead",
+            path.display(),
+            visitor.found
+        );
+        scanned += 1;
+    }
+    assert!(
+        scanned > 20,
+        "expected to scan the whole workspace, only scanned {scanned} files"
+    );
+
+    // 只有启动器可以声明 dotenvy / dotenv 依赖。
+    for entry in fs::read_dir("../../crates").expect("read crates directory") {
+        let dir = entry.expect("read crate entry").path();
+        let manifest = dir.join("Cargo.toml");
+        if !manifest.is_file() {
+            continue;
+        }
+        let declared = declared_dependency_names(manifest.to_str().unwrap());
+        let dotenv_deps: Vec<&String> = declared
+            .iter()
+            .filter(|d| *d == "dotenvy" || *d == "dotenv")
+            .collect();
+        if manifest.ends_with("crates/zlib/Cargo.toml") {
+            assert!(
+                !dotenv_deps.is_empty(),
+                "the launcher crate should declare its dotenvy dependency"
+            );
+        } else {
+            assert!(
+                dotenv_deps.is_empty(),
+                "{}: only the launcher crate may depend on .env loading, found {:?}",
+                manifest.display(),
+                dotenv_deps
+            );
+        }
+    }
+
+    // 启动器的 main 必须先解析参数，再加载 .env。
+    let main_src = fs::read_to_string("../zlib/src/main.rs").expect("read launcher main.rs");
+    let parse_line = main_src
+        .lines()
+        .position(|line| line.trim() == "let cli = Cli::parse();")
+        .expect("launcher main.rs should call Cli::parse()");
+    let dotenv_line = main_src
+        .lines()
+        .position(|line| line.trim_start().starts_with("dotenvy::"))
+        .expect("launcher main.rs should load dotenv");
+    assert!(
+        parse_line < dotenv_line,
+        "launcher main.rs must call Cli::parse() before loading .env \
+         (parse at line {}, dotenv at line {})",
+        parse_line + 1,
+        dotenv_line + 1
+    );
+}
+
 /// 对应 Go 版本 `TestThirdPartyPackagesCannotSeeTheSession`：会话/凭证相关的
 /// 类型不应被暴露给非 zlib-config/zlib-app/zlib-eapi 的 crate 直接构造。
 /// 在 Cargo workspace 里，这件事的大部分工作应该由模块可见性

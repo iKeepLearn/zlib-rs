@@ -44,6 +44,7 @@ use crate::download_service::DownloadApi;
 use crate::errors::{AppError, Result};
 use crate::login_service::LoginApi;
 use crate::settings_service::SettingsApi;
+use crate::update_service::UpdateApi;
 use crate::weread_service::WeReadApi;
 
 /// 用例的运行环境。克隆很便宜（共享同一个 `Arc`）。
@@ -193,6 +194,10 @@ impl AppContext {
 
     pub fn downloads(&self) -> DownloadApi<'_> {
         DownloadApi::new(self)
+    }
+
+    pub fn update(&self) -> UpdateApi<'_> {
+        UpdateApi::new(self)
     }
 }
 

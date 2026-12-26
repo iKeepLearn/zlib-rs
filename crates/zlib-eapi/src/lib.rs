@@ -2,6 +2,7 @@
 //!
 //! 对应 Go 版本的 `internal/zlib` 包里"和网络打交道"的部分：带 Cookie 的 HTTP 客户端、
 //! EAPI 线上格式的解析、下载、域名探测、封面的受限抓取，以及传输层错误类型。
+//! `release` 模块另外负责 `zlib update` 的 GitHub Release API 查询与资产下载。
 //!
 //! "什么是合法的书、域名、搜索条件、URL"这类纯规则不在这里，在 [`zlib_domain`]
 //! （不依赖 HTTP，可以独立测试）。这一层不知道"命令行""TUI""MCP"的存在，
@@ -19,11 +20,13 @@ pub mod eapi;
 pub mod errors;
 pub(crate) mod lenient;
 pub mod probe;
+pub mod release;
 
 pub use client::{Client, ClientBuilder, DEFAULT_DOWNLOAD_RETRIES, DownloadResult};
 pub use cover::MAX_COVER_BYTES;
 pub use errors::{ClientError, Result};
 pub use probe::{DomainCheck, DomainStatus, ProbeOptions, known_domains_with, probe_domain};
+pub use release::{Release, ReleaseAsset, ReleaseClient, ReleaseError};
 
 // 过渡期重导出（见上）。
 pub use zlib_domain::{

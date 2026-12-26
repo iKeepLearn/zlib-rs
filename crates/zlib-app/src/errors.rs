@@ -26,6 +26,10 @@ pub enum AppError {
     /// 文案面向用户，原样显示。
     #[error("{0}")]
     InvalidInput(String),
+    /// `zlib update` 失败：GitHub 连不上/应答异常、校验失败、解压或替换可执行文件失败。
+    /// 文案面向用户，原样显示。
+    #[error("{0}")]
+    Update(String),
     #[error("{0:?} is not a valid ISBN")]
     InvalidIsbn(String),
     #[error("the file has no title, author or ISBN to look up; provide one explicitly")]

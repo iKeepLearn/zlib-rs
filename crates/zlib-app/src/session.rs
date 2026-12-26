@@ -13,9 +13,9 @@
 //! # 边界
 //!
 //! `Session` **不**暴露底层的 `Client`（没有 `Deref`，也没有从 `Client` 构造的公开入口）：
-//! 前端拿到会话的唯一办法是 [`crate::LoginApi::login`] / [`crate::LoginApi::load_session`]，
-//! 能做的事只有下面这几个方法。`DownloadApi`、封面服务需要底层客户端时，在 `zlib-app` 内部
-//! 用 [`Session::client`]（`pub(crate)`）。
+//! 前端拿到真实会话的唯一办法是 [`crate::LoginApi::login`] / [`crate::LoginApi::load_session`]
+//!（另有仅供测试的 [`Session::for_tests`]），能做的事只有下面这几个方法。
+//! `DownloadApi`、封面服务需要底层客户端时，在 `zlib-app` 内部用 [`Session::client`]（`pub(crate)`）。
 
 use std::sync::Arc;
 
@@ -39,8 +39,12 @@ impl Session {
         }
     }
 
-    /// 一个没有登录、使用默认选项的会话，只供测试使用：不访问网络（每个需要登录的操作都会先于联网返回
-    /// `NotLoggedIn`），所以前端的测试可以不依赖 `zlib-eapi` 就得到一个会话。
+    /// 一个没有登录、使用默认选项的会话，只供测试使用，前端的测试可以不依赖 `zlib-eapi`
+    /// 就得到一个会话。
+    ///
+    /// 需要登录的操作会在联网之前返回 [`RemoteError::NotLoggedIn`]，但 `search` 不要求登录：
+    /// 用非空关键词调用 [`Session::search`] 仍然会访问网络。不要在生产代码里用它。
+    #[doc(hidden)]
     pub fn for_tests() -> Self {
         Self::new(
             ClientBuilder::new()

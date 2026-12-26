@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use zlib_app::{AppContext, DeliveryTargets};
+use zlib_app::{AppContext, DeliveryTargets, UpdateOutcome};
 use zlib_domain::DomainCheck;
 
 use crate::ebookmeta;
@@ -133,6 +133,15 @@ pub enum Command {
         /// Print the available domains as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Update zlib to the latest GitHub release.
+    ///
+    /// Downloads the archive for the current platform, verifies it against the
+    /// release's SHA256SUMS.txt and replaces the running executable in place.
+    Update {
+        /// Only check whether a newer release exists; do not install it.
+        #[arg(long)]
+        check: bool,
     },
     /// Manage the mirror domains you trust.
     Mirrors {
@@ -422,6 +431,48 @@ pub async fn run_command(ctx: &AppContext, command: Command) -> Result<()> {
             }
             if !json {
                 println!("{}", output::doctor_text(&available, &current));
+            }
+            Ok(())
+        }
+        Command::Update { check } => {
+            let message = if check {
+                "Checking for updates…"
+            } else {
+                "Updating zlib…"
+            };
+            let outcome = with_spinner(message, async {
+                if check {
+                    ctx.update().check().await
+                } else {
+                    ctx.update().update().await
+                }
+            })
+            .await?;
+            match outcome {
+                UpdateOutcome::UpToDate { current, .. } => {
+                    println!("✓ zlib v{current} is up to date");
+                }
+                UpdateOutcome::NewerThanLatest { current, latest } => {
+                    println!(
+                        "This build (v{current}) is newer than the latest release (v{latest})"
+                    );
+                }
+                UpdateOutcome::Available {
+                    current,
+                    latest,
+                    asset,
+                } => {
+                    println!("Update available: v{latest} (current v{current})");
+                    println!("Run `zlib update` to install it ({asset}).");
+                }
+                UpdateOutcome::Updated {
+                    from,
+                    to,
+                    executable,
+                } => {
+                    println!("✓ Updated zlib v{from} → v{to} at {}", executable.display());
+                    println!("Restart zlib to use the new version.");
+                }
             }
             Ok(())
         }
@@ -776,6 +827,19 @@ mod tests {
         }
         assert!(parse(&["config", "download-dir", "/tmp"]).is_ok());
         assert!(parse(&["config", "domain", "https://z-lib.gd", "--force"]).is_ok());
+    }
+
+    #[test]
+    fn update_accepts_an_optional_check_flag() {
+        assert!(matches!(
+            parse(&["update"]).unwrap().command,
+            Command::Update { check: false }
+        ));
+        assert!(matches!(
+            parse(&["update", "--check"]).unwrap().command,
+            Command::Update { check: true }
+        ));
+        assert!(parse(&["update", "--no-such-flag"]).is_err());
     }
 
     #[test]

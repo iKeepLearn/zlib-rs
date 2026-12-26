@@ -20,7 +20,7 @@ members = [
 # 与 Go 版本不同：能用类型系统或 lint 表达的架构规则直接提升为编译期/clippy 检查项；
 # 剩下那些靠不了类型系统的"语义约定"（依赖方向、领域层的纯度……），由 zlib-guard 的测试固化。
 [workspace.package]
-version = "0.3.1"
+version = "0.4.1"
 edition = "2024"
 license = "MIT"
 
@@ -60,7 +60,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # --- 工具 ---
 url = "2"
 dirs = "7"
+dotenvy = "0.15.7"
 tempfile = "3"
+# 更新命令：比较版本、校验 SHA-256、解压 GitHub Release 压缩包。
+semver = "1"
+flate2 = "1"
+tar = "0.4"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 # 终端显示宽度（CJK/全角字符占 2 列）；与 ratatui 依赖的版本保持一致，避免重复编译。
 unicode-width = "0.2"
 regex = "1"

@@ -1,6 +1,6 @@
 [package]
 name = "zlib-eapi"
-description = "Z-Library EAPI adapter: HTTP client, wire-format parsing, download, domain probing, cover fetching, transport errors"
+description = "Z-Library EAPI adapter and GitHub Release client: HTTP client, wire-format parsing, download, domain probing, cover fetching, transport errors"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

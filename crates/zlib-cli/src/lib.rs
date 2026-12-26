@@ -42,9 +42,8 @@ pub fn init_tracing(filter: Option<&str>) {
 /// 这里只负责把它写成命令行的一句话。`cli_hint` 对 `Advice` 做穷尽的 `match`：
 /// 以后 app 层新增一种建议，这里会编译失败，直到补上说法，不会悄悄漏掉。
 ///
-/// 以前这里要写两个 `downcast` 分支（裸 `ClientError` 和 `AppError`），因为两类调用点
-/// 包进 `anyhow::Error` 的真实类型不同。现在沿 `anyhow` 的错误链逐层交给
-/// [`zlib_app::advice_of`]，它同时认得这两种类型，也不怕中间被 `.context()` 包过一层。
+/// 沿 `anyhow` 的错误链逐层交给 [`zlib_app::advice_of`]：它认得应用层的 [`zlib_app::AppError`]
+///（以及 `advice_of` 为兼容保留的裸 `ClientError`），也不怕中间被 `.context()` 包过一层。
 pub fn format_cli_error(err: &anyhow::Error) -> String {
     let hit = err
         .chain()

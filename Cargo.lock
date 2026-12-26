@@ -837,6 +837,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3038,6 +3048,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
+]
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4022,8 +4043,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "xtask"
-version = "0.3.1"
+version = "0.4.1"
 
 [[package]]
 name = "yoke"
@@ -4164,7 +4195,7 @@ dependencies = [
 
 [[package]]
 name = "zlib"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "clap",
  "dotenvy",
@@ -4181,18 +4212,23 @@ dependencies = [
 
 [[package]]
 name = "zlib-app"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "dirs",
+ "flate2",
  "image",
  "reqwest",
+ "semver",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "url",
+ "zip",
  "zlib-config",
  "zlib-domain",
  "zlib-eapi",
@@ -4203,7 +4239,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-cli"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4225,7 +4261,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-config"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "dirs",
  "serde",
@@ -4236,7 +4272,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-domain"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -4245,7 +4281,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-eapi"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "futures",
  "reqwest",
@@ -4260,7 +4296,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-ebookmeta"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "quick-xml",
  "tempfile",
@@ -4270,7 +4306,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-guard"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "syn 2.0.119",
  "toml",
@@ -4279,7 +4315,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-mcp"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "clap",
  "futures",
@@ -4296,7 +4332,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-metasource"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "futures",
@@ -4317,7 +4353,7 @@ checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
 
 [[package]]
 name = "zlib-tui"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "crossterm 0.29.0",
@@ -4333,7 +4369,7 @@ dependencies = [
 
 [[package]]
 name = "zlib-weread"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "hex",
  "hmac",

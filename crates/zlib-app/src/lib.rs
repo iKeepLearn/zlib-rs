@@ -24,6 +24,7 @@ pub mod login_service;
 pub mod meta_service;
 pub mod session;
 pub mod settings_service;
+pub mod update_service;
 pub mod weread_service;
 
 pub use advice::{Advice, advice_of};
@@ -36,6 +37,7 @@ pub use login_service::LoginApi;
 pub use meta_service::{ApplyOutcome, FetchOutcome, FileMetadata, MetaService};
 pub use session::Session;
 pub use settings_service::{DEFAULT_DOMAIN, SettingsApi};
+pub use update_service::{RELEASE_API_URL, UpdateApi, UpdateOutcome};
 pub use weread_service::WeReadApi;
 
 // 过渡期重导出：前端需要在测试里构造 `AppError::WeRead(..)`，但不应该为此直接依赖 `zlib-weread`

@@ -1,8 +1,8 @@
 //! MCP 服务器（库）：通过 stdio 提供 MCP 服务，给 Claude Code、Codex 这类 agent 用。
 //! 可执行文件是 `crates/zlib` 里的 `zlib`，用 `zlib mcp` 启动。
 //!
-//! 只依赖 `zlib-app`（以及经由 `zlib-eapi` 重导出的领域类型），**不依赖** `zlib-cli` / `zlib-tui`
-//! ——三个前端是兄弟关系，这由 `zlib-guard` 的架构测试强制。Go 版本里 MCP 直接复用
+//! 只依赖 `zlib-app` 和纯领域层 `zlib-domain`（不依赖 HTTP 适配器 `zlib-eapi`），**不依赖**
+//! `zlib-cli` / `zlib-tui` ——三个前端是兄弟关系，这由 `zlib-guard` 的架构测试强制。Go 版本里 MCP 直接复用
 //! CLI 包的内部函数，这里通过 `zlib-app` 的用例层把这层耦合切断了。
 //!
 //! **stdout 是协议通道**：从启动器进入这个库之前，进程不能向 stdout 写任何东西
