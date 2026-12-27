@@ -263,7 +263,7 @@ jobs:
 
       # 创建 GitHub Release 并上传全部资源。
       - name: Publish Release
-        uses: softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@v3.1.0
         with:
           files: artifacts/*
           generate_release_notes: true
